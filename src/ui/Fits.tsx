@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Playlist, Track } from '../data/db'
 import { getOrg } from '../features/organize'
 import { findFits, sortPlan, type Found, type Plan } from '../features/fit'
+import { Preview } from './Preview'
 import { choose } from '../features/suggest'
 
 /** „Passende Songs finden“ und „Sortiervorschläge“ einer Playlist: Knöpfe plus Ergebnislisten. */
@@ -30,6 +31,7 @@ export function Fits({ p, hasTracks, own, onError, onChanged }: { p: Playlist; h
       {!fits.length && <p className="cap left">Nichts Passendes in deinen anderen Playlists gefunden.</p>}
       {fits.map(f => <div key={f.track.id} className="outlier">
         <b>{f.track.artists[0]} – {f.track.name}</b><small>aus „{f.from}“ · {f.reason}</small>
+        <Preview uri={f.track.uri} onError={onError} />
         <button className="pill glass" disabled={done.has(f.track.id + '>' + p.id)} onClick={() => add(f.track, p)}>
           {done.has(f.track.id + '>' + p.id) ? 'Hinzugefügt ✓' : 'Hinzufügen'}</button>
       </div>)}
@@ -40,6 +42,7 @@ export function Fits({ p, hasTracks, own, onError, onChanged }: { p: Playlist; h
       {!!plan.length && <p className="cap left">{from || more ? `Songs ${from + 1}–${from + plan.length} dieser Quell-Playlist` : 'Die Songs, die hier am wenigsten passen'}, mit je bis zu 3 anderen Playlists.</p>}
       {plan.map(x => <div key={x.track.id} className="outlier">
         <b>{x.track.artists[0]} – {x.track.name}</b>
+        <Preview uri={x.track.uri} onError={onError} />
         {x.to.map(t => <div key={t.playlist.id}><small>{t.reason}</small>
           <button className="pill glass" disabled={done.has(x.track.id + '>' + t.playlist.id)} onClick={() => add(x.track, t.playlist)}>
             {done.has(x.track.id + '>' + t.playlist.id) ? `In „${t.playlist.name}“ ✓` : `→ ${t.playlist.name}`}</button></div>)}

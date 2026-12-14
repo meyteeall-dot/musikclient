@@ -3,6 +3,7 @@ import { choose, reject, suggest, type SuggestResult } from '../features/suggest
 import { searchTracks, type SearchHit } from '../spotify/api'
 import { play } from '../spotify/player'
 import { Cover, CoverRow } from './Cover'
+import { Preview } from './Preview'
 
 /** Song suchen → 3 Playlist-Vorschläge mit Begründung → Hinzufügen. */
 export function Search({ onError, onAdded }: { onError: (m: string) => void; onAdded: () => void }) {
@@ -66,7 +67,7 @@ export function SongSuggest({ song, back, onBack, onError, onAdded }: { song: Se
 
   return <div className="panels">
     <CoverRow image={song.image} title={song.name} sub={`${song.artists.join(', ')}${song.year ? ` · ${song.year}` : ''}`} />
-    <div className="actions center"><button className="pill glass" onClick={() => play({ uris: [song.uri] }).catch(e => onError(e.message))}>▶ Abspielen</button></div>
+    <div className="actions center"><button className="pill glass" onClick={() => play({ uris: [song.uri] }).catch(e => onError(e.message))}>▶ Abspielen</button> <Preview uri={song.uri} onError={onError} /></div>
     {!res && <p className="cap">Mehrere KIs stimmen ab … (höchstens 20 Sekunden)</p>}
     {res?.suggestions.map((s, i) => <Sugg key={s.playlist.id} image={s.playlist.image} name={s.playlist.name} reason={s.reason} votes={s.votes}
       state={added[s.playlist.id]} onAdd={() => add(i)} onNever={() => no(i)} />)}

@@ -75,7 +75,7 @@ const friendly = (e: unknown) => {
 }
 
 /** Abspielen: einzelne Songs (uris) oder eine Playlist ab einem Song (context_uri + offset). */
-export async function play(body: { uris?: string[]; context_uri?: string; offset?: { uri: string } }) {
+export async function play(body: { uris?: string[]; context_uri?: string; offset?: { uri: string }; position_ms?: number }) {
   sdk?.activateElement?.()   // Browser erlauben Ton nur nach einer Berührung: diese Berührung gilt
   try { await cmd('PUT', '/me/player/play', body) }   // ohne device_id: das gerade aktive Gerät
   catch (e) {
@@ -93,3 +93,13 @@ export const next = () => local('nextTrack', '/me/player/next')
 export const previous = () => local('previousTrack', '/me/player/previous')
 export const devices = async () => (await api<{ devices: Device[] }>('/me/player/devices')).devices.filter(d => d.id)
 export const transfer = (id: string) => safe(cmd('PUT', '/me/player', { device_ids: [id], play: true }))
+
+const PREVIEW_FROM = 40_000, PREVIEW_MS = 15_000   // shortcut: feste Stelle (ab 0:40), Dauer unbekannt – bei sehr kurzen Songs startet es am Ende; bei Bedarf Länge von Spotify holen
+let previewTimer: ReturnType<typeof setTimeout> | undefined
+/** Hörprobe: im aktiven Gerät oder Browser-Player, 15 s ab Songmitte, dann Pause. Die Spotify-App wird nicht geöffnet. */
+export async function preview(uri: string, onEnd: () => void) {
+  clearTimeout(previewTimer)
+  await play({ uris: [uri], position_ms: PREVIEW_FROM })
+  previewTimer = setTimeout(() => { pause().catch(() => {}); onEnd() }, PREVIEW_MS)
+}
+export const stopPreview = () => { clearTimeout(previewTimer); return pause() }
