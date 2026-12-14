@@ -2,7 +2,7 @@
 const { chromium } = require('playwright')
 ;(async () => {
   const b = await chromium.launch(), p = await b.newPage(), calls = []
-  await p.route(/^https:\/\/api\.spotify\.com\/.*/, r => { calls.push(r.request().method() + ' ' + new URL(r.request().url()).pathname + ' ' + (r.request().postData() ?? '')); r.fulfill({ status: 204 }) })
+  await p.route(/^https:\/\/api\.spotify\.com\/.*/, r => { calls.push(r.request().method() + ' ' + new URL(r.request().url()).pathname + ' ' + (r.request().postData() ?? '')); r.request().url().includes('/tracks/') ? r.fulfill({ status: 200, contentType: 'application/json', body: '{"duration_ms":200000}' }) : r.fulfill({ status: 204 }) })
   await p.goto('http://localhost:5173/musikclient/')
   await p.evaluate(async () => {
     const { kv } = await import('/musikclient/src/data/db.ts'); await kv.set('tokens', { access: 'x', refresh: 'y', expires: Date.now() + 1e9 })
@@ -11,6 +11,6 @@ const { chromium } = require('playwright')
   })
   await p.waitForFunction(() => window.__ended, null, { timeout: 20000 })
   await p.waitForTimeout(500)
-  console.log(calls.join('\n')); console.log('ok=' + (calls.some(c => c.startsWith('PUT /v1/me/player/play') && c.includes('"position_ms":40000')) && calls.some(c => c.startsWith('PUT /v1/me/player/pause'))))
+  console.log(calls.join('\n')); console.log('ok=' + (calls.some(c => c.startsWith('PUT /v1/me/player/play') && c.includes('"position_ms":70000')) && calls.some(c => c.startsWith('PUT /v1/me/player/pause'))))
   await b.close()
 })()

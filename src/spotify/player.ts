@@ -94,12 +94,17 @@ export const previous = () => local('previousTrack', '/me/player/previous')
 export const devices = async () => (await api<{ devices: Device[] }>('/me/player/devices')).devices.filter(d => d.id)
 export const transfer = (id: string) => safe(cmd('PUT', '/me/player', { device_ids: [id], play: true }))
 
-const PREVIEW_FROM = 40_000, PREVIEW_MS = 15_000   // shortcut: feste Stelle (ab 0:40), Dauer unbekannt – bei sehr kurzen Songs startet es am Ende; bei Bedarf Länge von Spotify holen
+const PREVIEW_MS = 15_000
+// shortcut: Spotify gibt seine eigene Hörprobe-Stelle (preview_url, Audio-Analyse) neuen Apps nicht mehr heraus – Schätzung: ~35 % der Länge, meist der erste Refrain/Drop.
+// Genauer ginge mit einer eigenen Analyse der lautesten Passage, bräuchte aber Audiodaten
+const PREVIEW_AT = .35
 let previewTimer: ReturnType<typeof setTimeout> | undefined
-/** Hörprobe: im aktiven Gerät oder Browser-Player, 15 s ab Songmitte, dann Pause. Die Spotify-App wird nicht geöffnet. */
+/** Hörprobe: im aktiven Gerät oder Browser-Player, 15 s ab dem ersten Drittel des Songs, dann Pause. Die Spotify-App wird nicht geöffnet. */
 export async function preview(uri: string, onEnd: () => void) {
   clearTimeout(previewTimer)
-  await play({ uris: [uri], position_ms: PREVIEW_FROM })
+  const dur = (await api(`/tracks/${uri.split(':').pop()}`).catch(() => null))?.duration_ms as number | undefined
+  const from = dur ? Math.max(0, Math.min(dur * PREVIEW_AT, dur - PREVIEW_MS - 5_000)) : 40_000   // Länge unbekannt: ab 0:40
+  await play({ uris: [uri], position_ms: Math.round(from) })
   previewTimer = setTimeout(() => { pause().catch(() => {}); onEnd() }, PREVIEW_MS)
 }
 export const stopPreview = () => { clearTimeout(previewTimer); return pause() }
