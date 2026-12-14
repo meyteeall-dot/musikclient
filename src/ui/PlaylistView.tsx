@@ -5,6 +5,7 @@ import { findOutliers, saveDescription, writeDescription, type Outlier } from '.
 import { addToPlaylist } from '../spotify/api'
 import { play } from '../spotify/player'
 import { CoverRow } from './Cover'
+import { Fits } from './Fits'
 import { SongSuggest } from './Search'
 
 /** Inhalt einer Playlist in Spotify-Reihenfolge, aus der lokalen Datenbank (sofort, auch offline). */
@@ -42,6 +43,7 @@ export function PlaylistView({ p, profile, onBack, onError, onChanged }: { p: Pl
       {!!tracks?.length && <button className="pill glass" disabled={outliers === 'busy'} onClick={scan}>{outliers === 'busy' ? 'Prüfe …' : 'Fremdkörper finden'}</button>}
       {p.ownedByMe && <button className="pill glass" disabled={desc === 'busy'} onClick={write}>{desc === 'busy' ? 'Schreibe …' : 'Beschreibung schreiben'}</button>}
     </div>}
+    <Fits p={p} own={own} hasTracks={!!tracks?.length} onError={onError} onChanged={onChanged} />
     {Array.isArray(outliers) && <section className="panel glass">
       <h2>Fremdkörper</h2>
       {!outliers.length && <p className="cap left">Keine klaren Ausreißer – die Playlist ist stimmig.</p>}

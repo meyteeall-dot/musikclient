@@ -67,6 +67,14 @@ export async function setNoLearn(id: string, on: boolean) {
   await kv.set('noLearn', [...ex])
 }
 
+/** Lokale Passung eines Songs zu EINER Playlist (Punkte ohne Klang und Magnet-Bremse). Für „Passende Songs finden“. */
+export function fit(song: Track, p: Playlist, lib: Library) {
+  const tracks = (lib.tracks.get(p.id) ?? []).filter(t => t.id !== song.id)
+  const s = score(song, tracks, lib.profiles.find(x => x.id === p.id), lib.choices, p.id, lib.lessons.filter(l => l.trackId !== song.id))
+  const m = styleMatch(lib.styles.get(song.id), tracks, lib.styles)
+  return sum({ ...s.parts, genre: m.genre * 6, lang: (m.lang - .5) * 4, mood: m.mood * 6, tone: (m.tone - .5) * 4 }, undefined, lib.weights)
+}
+
 /** Bis zu n Songs einer Playlist, die der KI zeigen, wie sie klingt: zuerst gleicher Künstler, dann nahe Jahre, dann quer verteilt. */
 function sample(song: Track, tracks: Track[], n: number) {
   const ids = new Set(song.artistIds)

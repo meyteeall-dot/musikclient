@@ -1,0 +1,71 @@
+/* Zwei Werkzeuge je Playlist: „Passende Songs finden“ (aus allen anderen Playlists, lokale Punkte, dann eine KI wählt und begründet)
+   und „Sortiervorschläge“ (bis 25 Songs dieser Playlist, die woanders besser passen – nur lokale Punkte, deshalb schnell). */
+import { completeJson, hasAi } from '../ai'
+import { db, type Playlist, type Track } from '../data/db'
+import { fit, loadLibrary, rankWithout, suggest } from './suggest'
+
+const CANDS = 40, FITS = 15, PLAN = 25
+const MAX_SCAN = 600   // shortcut: Sortiervorschläge prüfen nur die ersten 600 Songs der Playlist; bei Bedarf in Stapeln
+const tick = () => new Promise(r => setTimeout(r, 0))
+const line = (t: Track) => `${t.artists[0]} – ${t.name}${t.year ? ` (${t.year})` : ''}`
+
+export interface Found { track: Track; from: string; reason: string }
+
+export async function findFits(p: Playlist): Promise<Found[]> {
+  const lib = await loadLibrary()
+  const own = lib.has.get(p.id) ?? new Set<string>()
+  const never = new Set(lib.choices.filter(c => c.rejected && c.playlistId === p.id).map(c => c.trackId))
+  const names = new Map(lib.all.map(x => [x.id, x.name]))
+  const pool = new Map<string, { t: Track; from: string[] }>()
+  for (const pt of await (await db).getAll('tracks')) {
+    if (pt.id === p.id) continue
+    for (const t of pt.tracks) {
+      if (own.has(t.id) || never.has(t.id)) continue
+      const e = pool.get(t.id) ?? { t, from: [] }
+      e.from.push(names.get(pt.id) ?? '?'); pool.set(t.id, e)
+    }
+  }
+  const top = [...pool.values()].map(e => ({ ...e, s: fit(e.t, p, lib) })).sort((a, b) => b.s - a.s).slice(0, CANDS)
+  const local = (n: number) => top.slice(0, n).map(e => ({ track: e.t, from: e.from[0], reason: 'Passt nach Punkten (Künstler, Genre, Stimmung, Epoche).' }))
+  if (!(await hasAi())) return local(FITS)
+  const prof = lib.profiles.find(x => x.id === p.id), tr = lib.tracks.get(p.id) ?? [], step = Math.max(1, Math.floor(tr.length / 25))
+  try {
+    const res = await Promise.race([completeJson<{ picks: { i: number; reason: string }[] }>({
+      system: 'Du hilfst einem Nutzer, der seine Playlists sehr genau nach Klang, Stimmung, Genre und Epoche sortiert. Antworte ausschließlich mit JSON.',
+      prompt: `Playlist „${p.name}“${prof ? ` – ${[prof.genres.join(', '), prof.era, prof.mood].filter(Boolean).join(' · ')}` : ''}
+${lib.notes[p.id] ? `Meine Regel (hat Vorrang): ${lib.notes[p.id]}\n` : ''}Beispiele, die schon drin sind: ${tr.filter((_, i) => i % step === 0).slice(0, 25).map(line).join('; ') || '(keine)'}
+Welche der Kandidaten passen am besten hinein? Wähle höchstens ${FITS}, beste zuerst, jeweils mit einem kurzen deutschen Satz. Lieber weniger als Unpassendes.
+Format: {"picks":[{"i":0,"reason":"…"}]}
+
+Kandidaten (aus: Playlist, in der er heute liegt):
+${top.map((e, i) => `${i}: ${line(e.t)} [aus: ${e.from.slice(0, 2).join(', ')}]`).join('\n')}` }),
+      new Promise<null>(r => setTimeout(() => r(null), 20_000))])
+    if (!res) return local(FITS)
+    const seen = new Set<number>()
+    const out = (res.data.picks ?? []).filter(x => Number.isInteger(x.i) && top[x.i] && !seen.has(x.i) && seen.add(x.i))
+      .slice(0, FITS).map(x => ({ track: top[x.i].t, from: top[x.i].from[0], reason: String(x.reason ?? '') }))
+    return out.length ? out : local(FITS)
+  } catch { return local(FITS) }   // KI weg: lieber Punkte als nichts
+}
+
+export interface Plan { track: Track; to: { playlist: Playlist; reason: string }[] }
+
+/** Songs, bei denen eine andere Playlist besser passt als diese – je Song die 3 besten anderen. Keine KI. */
+export async function sortPlan(p: Playlist, onProgress?: (done: number, all: number) => void): Promise<Plan[]> {
+  const lib = await loadLibrary()
+  const songs = (lib.tracks.get(p.id)?.length ? lib.tracks.get(p.id)! : (await (await db).get('tracks', p.id))?.tracks ?? []).slice(0, MAX_SCAN)
+  const byId = new Map(lib.all.map(x => [x.id, x]))
+  const found: { plan: Plan; pos: number }[] = []
+  for (const [n, t] of songs.entries()) {
+    if (n % 10 === 0) { onProgress?.(n, songs.length); await tick() }
+    // test: Song zählt in seiner eigenen Playlist nicht mit, dafür kommt sie in die Rangfolge – so sieht man, auf welchem Platz sie liegt
+    const r = await suggest(t, { test: true, local: true, lib }), rank = rankWithout(r.ranking ?? [], undefined, lib.weights)
+    const pos = rank.indexOf(p.id)
+    if (pos < 1) continue   // diese Playlist ist (oder bleibt unbewertet) die beste: nichts zu sortieren
+    const to = r.suggestions.filter(s => s.playlist.id !== p.id)
+    for (const id of rank) if (to.length < 3 && id !== p.id && byId.has(id) && !to.some(s => s.playlist.id === id)) to.push({ playlist: byId.get(id)!, reason: 'Allgemein passend.' })
+    found.push({ pos, plan: { track: t, to: to.slice(0, 3) } })
+  }
+  onProgress?.(songs.length, songs.length)
+  return found.sort((a, b) => b.pos - a.pos).slice(0, PLAN).map(f => f.plan)
+}
