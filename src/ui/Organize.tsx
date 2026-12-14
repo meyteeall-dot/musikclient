@@ -13,6 +13,7 @@ export function Playlists({ items, profiles, excluded, noLearn, onOpen, onManage
   const [dir, setDir] = useState<string | undefined>()   // geöffneter Ordner (nur bei „Alle“)
   const [pick, setPick] = useState<Set<string> | null>(null)   // null = nicht im Auswahlmodus
   const [target, setTarget] = useState('')
+  const [done, setDone] = useState('')   // Rückmeldung nach „In Ordner legen“
   useEffect(() => { getOrg().then(setOrg) }, [])
   if (!org) return null
   const change = (o: Org) => { setOrg(o); saveOrg(o) }
@@ -45,21 +46,27 @@ export function Playlists({ items, profiles, excluded, noLearn, onOpen, onManage
     {shown.map(p => {
       const pr = profiles.get(p.id), c = org.cat[p.id], sel = pick?.has(p.id)
       return <li key={p.id}><CoverRow image={p.image} title={`${sel ? '✓ ' : ''}${p.name}`} onClick={() => pick ? toggle(p.id) : onOpen(p.id)} accent={sel || excluded.has(p.id) || noLearn.has(p.id)}
-        sub={`${p.total} Songs · ${p.ownedByMe ? 'eigene' : p.owner}${c ? ` · ${CATS[c]}` : ''}${excluded.has(p.id) ? ' · nicht vorschlagen' : ''}${noLearn.has(p.id) ? ' · kein Vorbild' : ''}${p.tracksBlocked ? ' · Tracks gesperrt' : p.tracksSnapshot ? '' : ' · wird noch eingelesen'}`}
+        sub={`${p.total} Songs · ${p.ownedByMe ? 'eigene' : p.owner}${c ? ` · ${CATS[c]}` : ''}${folderOf(p.id) ? ` · 📁 ${pathOf(org, folderOf(p.id)).map(f => f.name).join(' › ')}` : ''}${excluded.has(p.id) ? ' · nicht vorschlagen' : ''}${noLearn.has(p.id) ? ' · kein Vorbild' : ''}${p.tracksBlocked ? ' · Tracks gesperrt' : p.tracksSnapshot ? '' : ' · wird noch eingelesen'}`}
         extra={pr && <small className="prof">{[pr.genres.slice(0, 2).join(', '), pr.era, pr.mood].filter(Boolean).join(' · ')}</small>} /></li>
     })}
     {!shown.length && !subs.length && <li className="cap">Hier ist nichts.</li>}
     {pick && <li className="panel glass">
-      <p className="cap left">{ids.length} ausgewählt · <button className="pill glass mini" onClick={() => setPick(new Set(shown.map(p => p.id)))}>alle hier</button></p>
+      <p className="cap left">{ids.length ? `${ids.length} ausgewählt` : 'Tippe oben auf Playlists, um sie auszuwählen'} · <button className="pill glass mini" onClick={() => setPick(new Set(shown.map(p => p.id)))}>alle hier</button></p>
       <div className="actions">{(Object.keys(CATS) as Cat[]).map(c => <button key={c} className="pill glass" disabled={!ids.length} onClick={() => change(setCat(org, ids, c))}>{CATS[c]}</button>)}
         <button className="pill glass" disabled={!ids.length} onClick={() => change(setCat(org, ids))}>Ohne Kategorie</button></div>
       <div className="actions">
-        <select className="field" aria-label="Ordner" value={target} onChange={e => setTarget(e.target.value)}>
+        <select className="field" aria-label="Ordner" value={target} onChange={e => {
+          if (e.target.value !== '+') return setTarget(e.target.value)
+          const n = ask('Name des neuen Ordners'); if (!n) return
+          const o = addFolder(org, n, dir); change(o); setTarget(o.folders.at(-1)!.id)   // gleich als Ziel wählen
+        }}>
           <option value="">Hauptebene (kein Ordner)</option>
+          <option value="+">+ Neuer Ordner …</option>
           {flatFolders(org).map(({ f, depth }) => <option key={f.id} value={f.id}>{'— '.repeat(depth)}{f.name}</option>)}
         </select>
-        <button className="pill glass hot" disabled={!ids.length} onClick={() => { change(moveTo(org, ids, target || undefined)); setPick(new Set()) }}>In Ordner legen</button>
+        <button className="pill glass hot" disabled={!ids.length} onClick={() => { change(moveTo(org, ids, target || undefined)); setDone(`${ids.length} Playlists ${target ? `in „${org.folders.find(f => f.id === target)?.name}“` : 'auf die Hauptebene'} gelegt ✓`); setPick(new Set()) }}>In Ordner legen</button>
       </div>
+      {done && <p className="cap left">{done}</p>}
     </li>}
   </ul>
 }
