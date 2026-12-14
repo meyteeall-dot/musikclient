@@ -2,6 +2,7 @@
    und „Sortiervorschläge“ (bis 25 Songs dieser Playlist, die woanders besser passen – nur lokale Punkte, deshalb schnell). */
 import { completeJson, hasAi } from '../ai'
 import { db, type Playlist, type Track } from '../data/db'
+import { getOrg } from './organize'
 import { fit, loadLibrary, rankWithout, suggest } from './suggest'
 
 const CANDS = 40, FITS = 15, PLAN = 25
@@ -13,12 +14,13 @@ export interface Found { track: Track; from: string; reason: string }
 
 export async function findFits(p: Playlist): Promise<Found[]> {
   const lib = await loadLibrary()
+  const src = lib.all.some(x => lib.cat[x.id] === 'source')   // gibt es Quell-Playlisten, kommen die Songs nur von dort
   const own = lib.has.get(p.id) ?? new Set<string>()
   const never = new Set(lib.choices.filter(c => c.rejected && c.playlistId === p.id).map(c => c.trackId))
   const names = new Map(lib.all.map(x => [x.id, x.name]))
   const pool = new Map<string, { t: Track; from: string[] }>()
   for (const pt of await (await db).getAll('tracks')) {
-    if (pt.id === p.id) continue
+    if (pt.id === p.id || (src && lib.cat[pt.id] !== 'source')) continue
     for (const t of pt.tracks) {
       if (own.has(t.id) || never.has(t.id)) continue
       const e = pool.get(t.id) ?? { t, from: [] }
@@ -50,22 +52,27 @@ ${top.map((e, i) => `${i}: ${line(e.t)} [aus: ${e.from.slice(0, 2).join(', ')}]`
 
 export interface Plan { track: Track; to: { playlist: Playlist; reason: string }[] }
 
-/** Songs, bei denen eine andere Playlist besser passt als diese – je Song die 3 besten anderen. Keine KI. */
-export async function sortPlan(p: Playlist, onProgress?: (done: number, all: number) => void): Promise<Plan[]> {
-  const lib = await loadLibrary()
-  const songs = (lib.tracks.get(p.id)?.length ? lib.tracks.get(p.id)! : (await (await db).get('tracks', p.id))?.tracks ?? []).slice(0, MAX_SCAN)
+/** Songs → je die 3 besten anderen Playlists. Keine KI.
+    Quell-Playlist: der Reihe nach je 25 Songs (ab `from`), alle bekommen Vorschläge. Sonst: die 25 Songs, die hier am schlechtesten passen.
+    Ziele: sind Main-Playlists markiert, nur diese; sonst alle außer Quell-Playlists. */
+export async function sortPlan(p: Playlist, onProgress?: (done: number, all: number) => void, from = 0): Promise<{ plan: Plan[]; more: boolean }> {
+  const lib = await loadLibrary(), org = await getOrg()
+  const source = org.cat[p.id] === 'source'
+  const hasMain = lib.all.some(x => org.cat[x.id] === 'main')
+  const okTarget = (id: string) => id !== p.id && (hasMain ? org.cat[id] === 'main' : org.cat[id] !== 'source')
+  const all = (lib.tracks.get(p.id)?.length ? lib.tracks.get(p.id)! : (await (await db).get('tracks', p.id))?.tracks ?? [])
+  const songs = source ? all.slice(from, from + PLAN) : all.slice(0, MAX_SCAN)   // shortcut: bei normalen Playlists nur die ersten 600 Songs
   const byId = new Map(lib.all.map(x => [x.id, x]))
   const found: { plan: Plan; pos: number }[] = []
   for (const [n, t] of songs.entries()) {
     if (n % 10 === 0) { onProgress?.(n, songs.length); await tick() }
     // test: Song zählt in seiner eigenen Playlist nicht mit, dafür kommt sie in die Rangfolge – so sieht man, auf welchem Platz sie liegt
     const r = await suggest(t, { test: true, local: true, lib }), rank = rankWithout(r.ranking ?? [], undefined, lib.weights)
-    const pos = rank.indexOf(p.id)
-    if (pos < 1) continue   // diese Playlist ist (oder bleibt unbewertet) die beste: nichts zu sortieren
-    const to = r.suggestions.filter(s => s.playlist.id !== p.id)
-    for (const id of rank) if (to.length < 3 && id !== p.id && byId.has(id) && !to.some(s => s.playlist.id === id)) to.push({ playlist: byId.get(id)!, reason: 'Allgemein passend.' })
-    found.push({ pos, plan: { track: t, to: to.slice(0, 3) } })
+    const to = r.suggestions.filter(s => okTarget(s.playlist.id))
+    for (const id of rank) if (to.length < 3 && okTarget(id) && byId.has(id) && !to.some(s => s.playlist.id === id)) to.push({ playlist: byId.get(id)!, reason: 'Allgemein passend.' })
+    found.push({ pos: rank.indexOf(p.id), plan: { track: t, to: to.slice(0, 3) } })
   }
   onProgress?.(songs.length, songs.length)
-  return found.sort((a, b) => b.pos - a.pos).slice(0, PLAN).map(f => f.plan)
+  const plan = source ? found.map(f => f.plan) : found.sort((a, b) => b.pos - a.pos).slice(0, PLAN).map(f => f.plan)
+  return { plan, more: source && from + PLAN < all.length }
 }

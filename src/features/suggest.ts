@@ -6,6 +6,7 @@ import { addToPlaylist } from '../spotify/api'
 import { getLessons, type Lesson } from './lessons'
 import { getStyles, styleMatch } from './style'
 import { getNotes } from './notes'
+import { getOrg } from './organize'
 import { GUIDE } from './guide'
 import { DEFAULT_SOUND, soundOf, soundVotes, type SoundParams } from './sound'
 
@@ -112,13 +113,13 @@ export async function loadLibrary() {
   const [all, profiles, choices, excluded, allTracks, lessons, weights, soundParams, noLearn, bias, aiMargin] = await Promise.all([d.getAll('playlists'), d.getAll('profiles'), d.getAll('choices'), getExcluded(), d.getAll('tracks'), getLessons(), kv.get<Weights>('weights'), kv.get<SoundParams>('soundParams'), getNoLearn(), kv.get<Record<string, number>>('bias'), kv.get<number>('aiMargin')])
   const tracks = allTracks.map(t => noLearn.has(t.id) ? { id: t.id, tracks: [] } : t)   // „Lernen“ aus: Songs zählen nirgends als Vorbild
   const sound = new Map((await d.getAll('sound')).map(s => [s.id, s]))
-  const styles = await getStyles(), notes = await getNotes()
+  const styles = await getStyles(), notes = await getNotes(), cat = (await getOrg()).cat
   const inPl = new Map<string, string[]>()   // Song → Playlists, in denen er liegt (für den Klangvergleich)
   for (const t of tracks) for (const x of t.tracks) inPl.set(x.id, [...(inPl.get(x.id) ?? []), t.id])
   const plSize = new Map<string, number>()   // Songs mit Klangdaten je Playlist (für den Größen-Ausgleich)
   for (const t of tracks) plSize.set(t.id, t.tracks.filter(x => { const s = sound.get(x.id); return s && s.src !== 'fehlt' }).length)
   const has = new Map(allTracks.map(t => [t.id, new Set(t.tracks.map(x => x.id))]))   // „schon drin“ immer mit allen Songs
-  return { all, profiles, choices, excluded, noLearn, has, lessons, sound, styles, notes, inPl, plSize, weights: weights ?? {}, soundParams: soundParams ?? DEFAULT_SOUND, bias: bias ?? {}, aiMargin, tracks: new Map(tracks.map(t => [t.id, t.tracks])) }
+  return { all, profiles, choices, excluded, noLearn, has, lessons, sound, styles, notes, cat, inPl, plSize, weights: weights ?? {}, soundParams: soundParams ?? DEFAULT_SOUND, bias: bias ?? {}, aiMargin, tracks: new Map(tracks.map(t => [t.id, t.tracks])) }
 }
 
 async function compute(song: Track, opts: { test?: boolean; local?: boolean; lib?: Library }): Promise<SuggestResult> {
@@ -138,6 +139,7 @@ async function compute(song: Track, opts: { test?: boolean; local?: boolean; lib
   const cands: Cand[] = [], contains: Playlist[] = []
   for (const p of all) {
     if ((!p.ownedByMe && !p.collaborative) || excluded.has(p.id) || never.has(p.id)) continue   // fremde, ignorierte, „auf keinen Fall"
+    if (lib.cat[p.id] === 'source' && !opts.test) continue   // Quell-Playlisten sind Herkunft, nie Ziel (im Test bleiben sie, damit die Trefferquote vergleichbar bleibt)
     let tracks = tracksOf.get(p.id) ?? []
     if (lib.has.get(p.id)?.has(song.id)) {
       if (!opts.test) { contains.push(p); continue }

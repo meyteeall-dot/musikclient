@@ -15,6 +15,7 @@ import { autoTune, lastAutoTune } from '../features/weights'
 import { CoverRow } from './Cover'
 import { Player } from './Player'
 import { PlaylistView } from './PlaylistView'
+import { Playlists } from './Organize'
 import { Search } from './Search'
 import { Tools } from './Tools'
 import { applyGlass, applyTheme, GLASS_DEFAULTS, GLASS_SLIDERS, THEMES, type GlassValues, type ThemeId } from './glass/engine'
@@ -252,18 +253,6 @@ function Tabs({ tab, onPick }: { tab: Tab; onPick: (t: Tab) => void }) {
       onClick={e => { if (e.detail === 0 || t === tab) onPick(t) }}>{/* Tipp nur auf den aktiven Tab = neu laden; wechseln per Ziehen (oder Tastatur) */}
       <svg viewBox="0 0 24 24">{TAB_UI[t][1]}</svg><span className="lbl">{TAB_UI[t][0]}</span></button>)}
   </nav>
-}
-
-function Playlists({ items, profiles, excluded, noLearn, onOpen, onManage }: { items: Playlist[]; profiles: Map<string, Profile>; excluded: Set<string>; noLearn: Set<string>; onOpen: (id: string) => void; onManage: () => void }) {
-  return <ul className="list">
-    <li className="actions center"><button className="pill glass" onClick={onManage}>Playlists verwalten</button></li>
-    {[...items].sort((a, b) => +excluded.has(a.id) + +noLearn.has(a.id) - +excluded.has(b.id) - +noLearn.has(b.id)).map(p => {   // abgewählte ans Ende
-      const pr = profiles.get(p.id)
-      return <li key={p.id}><CoverRow image={p.image} title={p.name} onClick={() => onOpen(p.id)} accent={excluded.has(p.id) || noLearn.has(p.id)}
-        sub={`${p.total} Songs · ${p.ownedByMe ? 'eigene' : p.owner}${excluded.has(p.id) ? ' · nicht vorschlagen' : ''}${noLearn.has(p.id) ? ' · kein Vorbild' : ''}${p.tracksBlocked ? ' · Tracks gesperrt' : p.tracksSnapshot ? '' : ' · wird noch eingelesen'}`}
-        extra={pr && <small className="prof">{[pr.genres.slice(0, 2).join(', '), pr.era, pr.mood].filter(Boolean).join(' · ')}</small>} /></li>
-    })}
-  </ul>
 }
 
 function Settings(p: { loggedIn: boolean; onLogout: () => void; onError: (m: string) => void; onAiSaved: () => void }) {
