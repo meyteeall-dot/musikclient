@@ -8,7 +8,7 @@ import { clearPause, NotLoggedIn, RateLimited } from '../spotify/api'
 import { startWebPlayer } from '../spotify/player'
 import { accessToken, handleRedirect, login, logout, redirectUri } from '../spotify/auth'
 import { glassScroll } from './glass/scroll'
-import { exportData, importData, persisted } from '../data/backup'
+import { applyBackup, copyData, exportData, parseBackup, persisted, type Backup } from '../data/backup'
 import { estimateSound, findAlternates, soundStats, syncSound } from '../features/sound'
 import { styleStats, syncStyles } from '../features/style'
 import { autoTune, lastAutoTune } from '../features/weights'
@@ -390,18 +390,32 @@ function Backup({ onError }: { onError: (m: string) => void }) {
   const [last, setLast] = useState<number | undefined>()
   const [msg, setMsg] = useState('')
   useEffect(() => { persisted().then(setSafe); kv.get<number>('lastBackup').then(setLast) }, [])
-  const load = async (f?: File) => {
-    if (!f) return
-    try { setMsg(`${await importData(f)} Playlists wiederhergestellt – bitte App neu laden.`) } catch (e) { onError((e as Error).message) }
+  const [pending, setPending] = useState<Backup | null>(null)   // geprüfte Sicherung, wartet auf „Ersetzen“ / „Zusammenführen“
+  const [paste, setPaste] = useState('')
+  const check = (text: string) => { try { setPending(parseBackup(text)); setMsg('') } catch (e) { setPending(null); onError((e as Error).message) } }
+  const load = async (f?: File) => { if (f) check(await f.text()) }
+  const apply = async (mode: 'replace' | 'merge') => {
+    try { setMsg(`${await applyBackup(pending!, mode)} Playlists übernommen – bitte App neu laden.`); setPending(null); setPaste('') } catch (e) { onError((e as Error).message) }
   }
   return <section className="panel glass">
-    <h2>Daten sichern</h2>
+    <h2>Daten sichern &amp; übertragen</h2>
     <p className="cap left">{safe ? 'Der Browser hat zugesagt, die Daten dauerhaft zu behalten.' : 'Der Browser darf die Daten bei Platzmangel oder nach längerer Nichtnutzung löschen.'} Am sichersten: Musikclient über „Teilen → Zum Home-Bildschirm“ als App installieren und ab und zu eine Sicherung speichern.</p>
     <p className="cap left">Letzte Sicherung: {last ? new Date(last).toLocaleDateString('de-DE') : 'noch keine'}</p>
     <div className="actions">
-      <button className="pill glass hot" onClick={() => exportData().then(() => setLast(Date.now()), e => onError(e.message))}>Sicherung speichern</button>
-      <label className="pill glass">Sicherung laden<input type="file" accept="application/json,.json" hidden onChange={e => load(e.target.files?.[0])} /></label>
+      <button className="pill glass hot" onClick={() => exportData().then(() => setLast(Date.now()), e => onError(e.message))}>Daten exportieren</button>
+      <button className="pill glass" onClick={() => copyData().then(() => setMsg('JSON kopiert.'), () => onError('Kopieren nicht möglich – bitte die Datei nehmen.'))}>In Zwischenablage kopieren</button>
+      <label className="pill glass">Daten importieren (Datei)<input type="file" accept="application/json,.json" hidden onChange={e => load(e.target.files?.[0])} /></label>
     </div>
+    <textarea rows={2} placeholder="… oder JSON-Text hier einfügen" value={paste} onChange={e => setPaste(e.target.value)} />
+    {paste && !pending && <div className="actions"><button className="pill glass" onClick={() => check(paste)}>Text prüfen</button></div>}
+    {pending && <>
+      <p className="cap left">Gültige Sicherung vom {new Date(pending.at).toLocaleString('de-DE')} ({pending.playlists.length} Playlists). Was soll passieren?</p>
+      <div className="actions">
+        <button className="pill glass hot" onClick={() => apply('replace')}>Ersetzen</button>
+        <button className="pill glass hot" onClick={() => apply('merge')}>Zusammenführen</button>
+        <button className="pill glass" onClick={() => setPending(null)}>Abbrechen</button>
+      </div>
+    </>}
     {msg && <p className="cap left">{msg}</p>}
   </section>
 }
