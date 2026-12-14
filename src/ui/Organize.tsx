@@ -22,7 +22,7 @@ export function Playlists({ items, profiles, excluded, noLearn, onOpen, onManage
   const toggle = (id: string) => setPick(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
 
   const folderOf = (id: string) => org.folders.some(f => f.id === org.at[id]) ? org.at[id] : undefined   // verwaiste Zuordnung = Hauptebene
-  const shown = items.filter(p => filter === 'all' ? folderOf(p.id) === dir : filter === 'none' ? !org.cat[p.id] : org.cat[p.id] === filter)
+  const shown = items.filter(p => filter === 'all' ? folderOf(p.id) === dir : filter === 'none' ? !org.cat[p.id] && !folderOf(p.id) : org.cat[p.id] === filter)
     .sort((a, b) => +excluded.has(a.id) + +noLearn.has(a.id) - +excluded.has(b.id) - +noLearn.has(b.id))   // abgewählte ans Ende
   const subs = filter === 'all' ? org.folders.filter(f => f.parent === dir).sort((a, b) => a.name.localeCompare(b.name, 'de')) : []
   const inside = (id: string): number => items.filter(p => org.at[p.id] === id).length + org.folders.filter(f => f.parent === id).reduce((n, f) => n + inside(f.id), 0)
