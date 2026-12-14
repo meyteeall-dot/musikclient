@@ -8,6 +8,7 @@ import { clearPause, NotLoggedIn, RateLimited } from '../spotify/api'
 import { startWebPlayer } from '../spotify/player'
 import { accessToken, handleRedirect, login, logout, redirectUri } from '../spotify/auth'
 import { glassScroll } from './glass/scroll'
+import { forClaude } from '../features/forClaude'
 import { applyBackup, copyData, exportData, parseBackup, persisted, type Backup } from '../data/backup'
 import { estimateSound, findAlternates, soundStats, syncSound } from '../features/sound'
 import { styleStats, syncStyles } from '../features/style'
@@ -393,6 +394,7 @@ function Backup({ onError }: { onError: (m: string) => void }) {
     <div className="actions">
       <button className="pill glass hot" onClick={() => exportData().then(() => setLast(Date.now()), e => onError(e.message))}>Daten exportieren</button>
       <button className="pill glass" onClick={() => copyData().then(() => setMsg('JSON kopiert.'), () => onError('Kopieren nicht möglich – bitte die Datei nehmen.'))}>In Zwischenablage kopieren</button>
+      <button className="pill glass" onClick={() => forClaude().then(async t => { await navigator.clipboard.writeText(t); setMsg(`Für Claude kopiert: ${(t.length / 1000).toFixed(0)} k Zeichen, etwa ${Math.round(t.length / 3.5 / 1000)} k Token. Jetzt in den Chat einfügen.`) }, () => onError('Kopieren nicht möglich.'))}>Für Claude kopieren</button>
       <label className="pill glass">Daten importieren (Datei)<input type="file" accept="application/json,.json" hidden onChange={e => load(e.target.files?.[0])} /></label>
     </div>
     <textarea rows={2} placeholder="… oder JSON-Text hier einfügen" value={paste} onChange={e => setPaste(e.target.value)} />
