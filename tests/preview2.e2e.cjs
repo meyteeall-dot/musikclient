@@ -5,10 +5,10 @@ const { chromium } = require('playwright')
 const OLD = '{"is_playing":true,"progress_ms":12345,"item":{"uri":"spotify:track:old"},"context":{"uri":"spotify:playlist:PL"}}'
 const PROBE = '{"is_playing":true,"progress_ms":70000,"item":{"uri":"spotify:track:abc"}}'
 ;(async () => {
-  const b = await chromium.launch(), p = await b.newPage(), plays = []; let n = 0
+  const b = await chromium.launch(), p = await b.newPage(), plays = [], times = []; let n = 0
   await p.route(/^https:\/\/api\.spotify\.com\/.*/, r => {
     const rq = r.request(), u = rq.url(), j = body => r.fulfill({ status: 200, contentType: 'application/json', body })
-    if (rq.method() === 'PUT' && u.includes('/me/player/play')) plays.push(rq.postData())
+    if (rq.method() === 'PUT' && u.includes('/me/player/play')) { plays.push(rq.postData()); times.push(Date.now()) }
     if (u.endsWith('/v1/me/player') && rq.method() === 'GET') return j(n++ === 0 ? OLD : PROBE)   // danach sieht Spotify nur noch die Probe
     if (u.includes('/tracks/short')) return j('{"duration_ms":22000}')
     if (u.includes('/tracks/')) return j('{"duration_ms":200000}')
@@ -32,5 +32,12 @@ const PROBE = '{"is_playing":true,"progress_ms":70000,"item":{"uri":"spotify:tra
   await p.evaluate(async () => { await window.P.preview('spotify:track:short', () => {}, .25); window.P.keepPreview(() => {}) })
   await p.waitForTimeout(21000)
   const atEnd = plays.length === b2 + 2 && plays.at(-1).includes('spotify:track:old')
-  console.log(JSON.stringify({ lastOk, noAuto, back, atEnd, restores: restores.length })); console.log('ok=' + (lastOk && noAuto && back && atEnd)); await b.close()
+  // 4) Zwei Proben fast gleichzeitig (Probe 2 während Probe 1 noch startet): die Musik darf nicht mitten in Probe 2 zurückkommen
+  const b3 = plays.length
+  await p.evaluate(async () => { window.P.preview('spotify:track:abc', () => {}, .25); await new Promise(r => setTimeout(r, 300)); await window.P.preview('spotify:track:abc', () => {}, .55) })
+  const t2 = times.at(-1) ?? 0
+  await p.waitForTimeout(17500)
+  const restore = times.slice(b3).findIndex((t, i) => plays[b3 + i].includes('context_uri'))
+  const race = restore >= 0 && times[b3 + restore] - t2 > 13000
+  console.log(JSON.stringify({ lastOk, noAuto, back, atEnd, race, restores: restores.length })); console.log('ok=' + (lastOk && noAuto && back && atEnd && race)); await b.close()
 })()

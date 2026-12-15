@@ -15,6 +15,7 @@ export interface Found { track: Track; from: string; reason: string }
 export async function findFits(p: Playlist): Promise<Found[]> {
   const lib = await loadLibrary()
   const src = lib.all.some(x => lib.cat[x.id] === 'source')   // gibt es Quell-Playlisten, kommen die Songs nur von dort
+  const org = await getOrg(), placed = await placedIds(org, p.id, true)   // schon in einer (anderen) Main-Playlist: nicht mehr vorschlagen
   const own = lib.has.get(p.id) ?? new Set<string>()
   const never = new Set(lib.choices.filter(c => c.rejected && c.playlistId === p.id).map(c => c.trackId))
   const names = new Map(lib.all.map(x => [x.id, x.name]))
@@ -22,7 +23,7 @@ export async function findFits(p: Playlist): Promise<Found[]> {
   for (const pt of await (await db).getAll('tracks')) {
     if (pt.id === p.id || (src && lib.cat[pt.id] !== 'source')) continue
     for (const t of pt.tracks) {
-      if (own.has(t.id) || never.has(t.id)) continue
+      if (own.has(t.id) || never.has(t.id) || placed.has(t.id)) continue
       const e = pool.get(t.id) ?? { t, from: [] }
       e.from.push(names.get(pt.id) ?? '?'); pool.set(t.id, e)
     }
@@ -50,11 +51,19 @@ ${top.map((e, i) => `${i}: ${line(e.t)} [aus: ${e.from.slice(0, 2).join(', ')}]`
   } catch { return local(FITS) }   // KI weg: lieber Punkte als nichts
 }
 
-/** Songs der Quell-Playlist, die in keiner anderen (Nicht-Quell-)Playlist liegen = noch einzusortieren. */
+/** Songs, die schon in einer Main-Playlist liegen (genau diese Version) – gibt es keine Main-Playlists, in irgendeiner Nicht-Quell-Playlist. */
+async function placedIds(org: Org, except?: string, mainOnly = false) {
+  const d = await db, pls = await d.getAll('tracks')
+  const hasMain = pls.some(pt => org.cat[pt.id] === 'main')
+  const ids = new Set<string>()
+  if (mainOnly && !hasMain) return ids   // ohne markierte Main-Playlists gibt es kein „schon einsortiert“
+  for (const pt of pls) if (pt.id !== except && (hasMain ? org.cat[pt.id] === 'main' : org.cat[pt.id] !== 'source')) for (const t of pt.tracks) ids.add(t.id)
+  return ids
+}
+/** Songs der Quell-Playlist, die noch in keiner Main-Playlist liegen = noch einzusortieren (auch wenn sie in der Quelle vergessen wurden). */
 async function unsortedOf(p: Playlist, org: Org) {
-  const d = await db, sorted = new Set<string>()
-  for (const pt of await d.getAll('tracks')) if (pt.id !== p.id && org.cat[pt.id] !== 'source') for (const t of pt.tracks) sorted.add(t.id)
-  const all = (await d.get('tracks', p.id))?.tracks ?? []
+  const sorted = await placedIds(org, p.id)
+  const all = ((await (await db).get('tracks', p.id))?.tracks ?? [])
   return { all, todo: all.filter(t => !sorted.has(t.id)) }
 }
 export async function progress(p: Playlist) {
@@ -73,7 +82,8 @@ export async function sortPlan(p: Playlist, onProgress?: (done: number, all: num
   const hasMain = lib.all.some(x => org.cat[x.id] === 'main')
   const okTarget = (id: string) => id !== p.id && (hasMain ? org.cat[id] === 'main' : org.cat[id] !== 'source')
   const { all, todo } = await unsortedOf(p, org)   // Quelle: nur, was noch in keiner anderen Playlist liegt
-  const songs = source ? todo.slice(from, from + PLAN) : all.slice(0, MAX_SCAN)   // shortcut: bei normalen Playlists nur die ersten 600 Songs
+  const placed = source || org.cat[p.id] === 'main' ? null : await placedIds(org, p.id, true)   // Sonstiges: was schon in einer Main-Playlist liegt, ist erledigt
+  const songs = source ? todo.slice(from, from + PLAN) : all.filter(t => !placed?.has(t.id)).slice(0, MAX_SCAN)   // shortcut: bei normalen Playlists nur die ersten 600 Songs
   const byId = new Map(lib.all.map(x => [x.id, x]))
   const found: { plan: Plan; pos: number }[] = []
   for (const [n, t] of songs.entries()) {

@@ -73,7 +73,7 @@ export function Fits({ p, hasTracks, own, onError, onChanged }: { p: Playlist; h
     </section>}
     {pickFor && <PickPlaylist title={`„${pickFor.name}“ in welche Playlist?`} onPick={to => { add(pickFor, to); setPickFor(null) }} onClose={() => setPickFor(null)} />}
     {Array.isArray(plan) && (() => {
-      const open = plan.filter(x => !x.to.some(t => done.has(key(x.track, t.playlist))))   // erledigte verschwinden, „Rückgängig“ bringt sie zurück
+      const open = plan.filter(x => ![...done].some(k => k.startsWith(x.track.id + '>')))   // erledigte verschwinden, „Rückgängig“ bringt sie zurück
       return <section className="panel glass">
       <h2>Sortiervorschläge</h2>
       {!open.length && <p className="cap left">{plan.length ? 'Dieser Durchgang ist erledigt. 🎉' : source ? 'Alles einsortiert – hier ist nichts mehr offen. 🎉' : 'Keine Songs zum Sortieren.'}</p>}
@@ -90,7 +90,7 @@ export function Fits({ p, hasTracks, own, onError, onChanged }: { p: Playlist; h
             {done.has(key(x.track, t.playlist)) ? `In „${t.playlist.name}“ ✓` : `→ ${t.playlist.name}`}</button></div>)}
         <button className="pill glass mini" onClick={() => setPickFor(x.track)}>Andere Playlist …</button>
       </div>)}
-      {more && <button className="pill glass hot" onClick={() => run(from + 25)}>Nächste 25</button>}
+      {more && <button className="pill glass hot" onClick={() => run(open.length)}>Nächste 25</button>}
       {!!open.length && !source && <p className="cap left">Aus dieser Playlist entfernen geht weiterhin in Spotify.</p>}
     </section>})()}
   </>

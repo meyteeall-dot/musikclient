@@ -23,6 +23,7 @@ const { chromium } = require('playwright')
     g = o.moveTo(o.setCat(g, ['R'], 'main'), ['P'], y)
     const del = o.deleteFolder(g, y), del2 = o.deleteFolder(del, x)
     const tree = o.flatFolders(g).map(z => z.depth + z.f.name).join(), up = del.at.P === x, root = del2.at.P === undefined && del2.folders.length === 0
+    await d.put('tracks', { id: 'R', tracks: [...rock, pop[2]] })   // p3 liegt schon in Main R (vergessen, aus der Quelle zu nehmen)
     // Quelle P: Vorschläge nur in Main R; Fits in R kommen nur aus Quelle P
     await o.saveOrg(o.setCat(o.setCat(await o.getOrg(), ['R'], 'main'), ['P'], 'source'))
     const src = await sortPlan(await d.get('playlists', 'P'))
@@ -30,6 +31,6 @@ const { chromium } = require('playwright')
     await o.saveOrg({ cat: {}, folders: [], at: {} })
     return { tree, up, root, srcPlan: src.plan.map(x => x.to.map(t => t.playlist.id).join()), fits2: fits2.map(f => f.track.id), fits: fits.map(f => f.track.id), plan: plan.map(x => [x.track.id, x.to.map(t => t.playlist.id)]) }
   })
-  console.log(JSON.stringify(r)); console.log('ok=' + (r.tree === '0X,1Y' && r.up && r.root && r.srcPlan.length === 4 && r.srcPlan.every(v => v === 'R') && r.fits2.length === 4 && r.fits[0] === 'p4' && r.plan[0][0] === 'p4' && r.plan[0][1][0] === 'R'))
+  console.log(JSON.stringify(r)); console.log('ok=' + (r.tree === '0X,1Y' && r.up && r.root && r.srcPlan.length === 3 && r.srcPlan.every(v => v === 'R') && r.fits2.length === 3 && !r.fits2.includes('p3') && r.fits[0] === 'p4' && r.plan[0][0] === 'p4' && r.plan[0][1][0] === 'R'))
   await b.close()
 })()
