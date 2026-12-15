@@ -122,7 +122,16 @@ export async function preview(uri: string, onEnd: () => void, at = PREVIEW_AT) {
   }
   const dur = (await api(`/tracks/${uri.split(':').pop()}`).catch(() => null))?.duration_ms as number | undefined
   const from = dur ? Math.max(0, Math.min(dur * at, dur - PREVIEW_MS - 5_000)) : 40_000   // Länge unbekannt: ab 0:40
-  try { await play({ uris: [uri], position_ms: Math.round(from) }) } catch (e) { back = null; throw e }
-  previewTimer = setTimeout(() => { finish(); onEnd() }, PREVIEW_MS)
+  const ms = Math.round(from)
+  try { await play({ uris: [uri], position_ms: ms }) } catch (e) { back = null; throw e }
+  // Manche Geräte ignorieren position_ms und starten bei 0:00: nachsehen, wo der Song steht, und notfalls springen
+  for (let i = 0; i < 4; i++) {
+    await new Promise(r => setTimeout(r, 800))
+    const j = await api('/me/player').catch(() => null)
+    if (j?.item?.uri !== uri || typeof j.progress_ms !== 'number') continue   // läuft noch nicht
+    if (Math.abs(j.progress_ms - ms) < 5_000) break
+    await (usesWebPlayer() ? sdk.seek(ms) as Promise<void> : safe(cmd('PUT', `/me/player/seek?position_ms=${ms}`))).catch(() => {})
+  }
+  previewTimer = setTimeout(() => { finish(); onEnd() }, PREVIEW_MS)   // 15 s ab dem tatsächlichen Start
 }
 export const stopPreview = () => { clearTimeout(previewTimer); return finish() }
