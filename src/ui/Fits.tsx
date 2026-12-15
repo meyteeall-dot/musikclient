@@ -72,15 +72,17 @@ export function Fits({ p, hasTracks, own, onError, onChanged }: { p: Playlist; h
       </div>)}
     </section>}
     {pickFor && <PickPlaylist title={`„${pickFor.name}“ in welche Playlist?`} onPick={to => { add(pickFor, to); setPickFor(null) }} onClose={() => setPickFor(null)} />}
-    {Array.isArray(plan) && <section className="panel glass">
+    {Array.isArray(plan) && (() => {
+      const open = plan.filter(x => !x.to.some(t => done.has(key(x.track, t.playlist))))   // erledigte verschwinden, „Rückgängig“ bringt sie zurück
+      return <section className="panel glass">
       <h2>Sortiervorschläge</h2>
-      {!plan.length && <p className="cap left">{source ? 'Alles einsortiert – hier ist nichts mehr offen. 🎉' : 'Keine Songs zum Sortieren.'}</p>}
-      {!!plan.length && <p className="cap left">{source ? `Noch offene Songs dieser Quell-Playlist (${from + 1}–${from + plan.length})` : 'Die Songs, die hier am wenigsten passen'}, mit je bis zu 3 anderen Playlists.</p>}
-      {!!plan.length && <div className="actions">
-        <button className="pill glass mini" onClick={() => setSel(sel.size ? new Set() : new Set(plan.filter(x => x.to[0]).map(x => x.track.id)))}>{sel.size ? 'Auswahl aufheben' : 'Alle anhaken'}</button>
+      {!open.length && <p className="cap left">{plan.length ? 'Dieser Durchgang ist erledigt. 🎉' : source ? 'Alles einsortiert – hier ist nichts mehr offen. 🎉' : 'Keine Songs zum Sortieren.'}</p>}
+      {!!open.length && <p className="cap left">{source ? `Noch offene Songs dieser Quell-Playlist (${open.length} von ${plan.length})` : 'Die Songs, die hier am wenigsten passen'}, mit je bis zu 3 anderen Playlists.</p>}
+      {!!open.length && <div className="actions">
+        <button className="pill glass mini" onClick={() => setSel(sel.size ? new Set() : new Set(open.filter(x => x.to[0]).map(x => x.track.id)))}>{sel.size ? 'Auswahl aufheben' : 'Alle anhaken'}</button>
         <button className="pill glass mini hot" disabled={!sel.size} onClick={addSelected}>{sel.size} in jeweils beste Playlist legen</button>
       </div>}
-      {plan.map(x => <div key={x.track.id} className="outlier">
+      {open.map(x => <div key={x.track.id} className="outlier">
         <label><input type="checkbox" checked={sel.has(x.track.id)} onChange={() => toggle(x.track.id)} /> <b>{x.track.artists[0]} – {x.track.name}</b></label>
         <Preview uri={x.track.uri} onError={onError} />
         {x.to.map(t => <div key={t.playlist.id}><small>{t.reason}</small>
@@ -89,7 +91,7 @@ export function Fits({ p, hasTracks, own, onError, onChanged }: { p: Playlist; h
         <button className="pill glass mini" onClick={() => setPickFor(x.track)}>Andere Playlist …</button>
       </div>)}
       {more && <button className="pill glass hot" onClick={() => run(from + 25)}>Nächste 25</button>}
-      {!!plan.length && !source && <p className="cap left">Aus dieser Playlist entfernen geht weiterhin in Spotify.</p>}
-    </section>}
+      {!!open.length && !source && <p className="cap left">Aus dieser Playlist entfernen geht weiterhin in Spotify.</p>}
+    </section>})()}
   </>
 }
