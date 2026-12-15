@@ -101,37 +101,50 @@ const PREVIEW_AT = .35
 let previewTimer: ReturnType<typeof setTimeout> | undefined
 type Back = { body: Parameters<typeof play>[0]; fallback: Parameters<typeof play>[0] } | 'pause'
 let back: Back | null = null   // shortcut: nur im Speicher – nach Neuladen der App während einer Probe ist die Stelle weg; bei Bedarf in kv ablegen
+let lastBack: Back | null = null   // die echte Musik vor den Proben, auch wenn die Wiederherstellung gerade erst lief
+let curUri: string | undefined     // Song der laufenden Probe
+const probed = new Set<string>()   // alle Songs, die als Probe liefen: nie als „vorherige Musik“ merken
 
 /** Danach dort weiterspielen, wo die Musik vor der Probe war (Playlist, Song, Stelle); lief nichts, nur anhalten. */
 async function finish() {
-  const r = back; back = null
+  const r = back; back = null; curUri = undefined
   if (!r || r === 'pause') return pause().catch(() => {})
   try { await play(r.body) } catch { await play(r.fallback).catch(() => {}) }   // Kontext (z. B. Künstlerseite) ohne Startsong: nur der Song
 }
+const jump = (ms: number) => (usesWebPlayer() ? sdk.seek(ms) as Promise<void> : safe(cmd('PUT', `/me/player/seek?position_ms=${ms}`))).catch(() => {})
 
 /** Hörprobe: im aktiven Gerät oder Browser-Player, 15 s ab dem ersten Drittel des Songs. Die Spotify-App wird nicht geöffnet.
     Lief vorher Musik, merkt sich die App Playlist, Song und Stelle und setzt sie danach genau dort fort. */
 export async function preview(uri: string, onEnd: () => void, at = PREVIEW_AT) {
   clearTimeout(previewTimer)
-  if (!back) {   // zweite Probe direkt nach der ersten: die ursprüngliche Stelle behalten
-    const j = await api('/me/player').catch(() => null)
-    back = j?.is_playing && j.item?.uri ? {
-      body: { ...(j.context?.uri ? { context_uri: j.context.uri, offset: { uri: j.item.uri } } : { uris: [j.item.uri] }), position_ms: j.progress_ms ?? 0 },
-      fallback: { uris: [j.item.uri], position_ms: j.progress_ms ?? 0 },
-    } : 'pause'
-  }
   const dur = (await api(`/tracks/${uri.split(':').pop()}`).catch(() => null))?.duration_ms as number | undefined
-  const from = dur ? Math.max(0, Math.min(dur * at, dur - PREVIEW_MS - 5_000)) : 40_000   // Länge unbekannt: ab 0:40
-  const ms = Math.round(from)
-  try { await play({ uris: [uri], position_ms: ms }) } catch (e) { back = null; throw e }
-  // Manche Geräte ignorieren position_ms und starten bei 0:00: nachsehen, wo der Song steht, und notfalls springen
-  for (let i = 0; i < 4; i++) {
-    await new Promise(r => setTimeout(r, 800))
-    const j = await api('/me/player').catch(() => null)
-    if (j?.item?.uri !== uri || typeof j.progress_ms !== 'number') continue   // läuft noch nicht
-    if (Math.abs(j.progress_ms - ms) < 5_000) break
-    await (usesWebPlayer() ? sdk.seek(ms) as Promise<void> : safe(cmd('PUT', `/me/player/seek?position_ms=${ms}`))).catch(() => {})
+  const ms = Math.round(dur ? Math.max(0, Math.min(dur * at, dur - PREVIEW_MS - 5_000)) : 40_000)   // Länge unbekannt: ab 0:40
+  if (back && curUri === uri) {   // derselbe Song läuft schon als Probe: nur springen, nicht neu starten (kein zweiter „Abspielvorgang“ bei Spotify)
+    await jump(ms)
+  } else {
+    if (!back) {
+      const j = await api('/me/player').catch(() => null)
+      if (j?.item?.uri && probed.has(j.item.uri) && lastBack) back = lastBack   // läuft gerade noch/wieder eine Probe: die echte vorherige Musik behalten
+      else back = j?.is_playing && j.item?.uri ? {
+        body: { ...(j.context?.uri ? { context_uri: j.context.uri, offset: { uri: j.item.uri } } : { uris: [j.item.uri] }), position_ms: j.progress_ms ?? 0 },
+        fallback: { uris: [j.item.uri], position_ms: j.progress_ms ?? 0 },
+      } : 'pause'
+      lastBack = back
+    }
+    probed.add(uri)
+    try { await play({ uris: [uri], position_ms: ms }) } catch (e) { back = null; throw e }
+    curUri = uri
+    // Manche Geräte ignorieren position_ms und starten bei 0:00: nachsehen, wo der Song steht, und notfalls springen
+    for (let i = 0; i < 4; i++) {
+      await new Promise(r => setTimeout(r, 800))
+      const j = await api('/me/player').catch(() => null)
+      if (j?.item?.uri !== uri || typeof j.progress_ms !== 'number') continue   // läuft noch nicht
+      if (Math.abs(j.progress_ms - ms) < 5_000) break
+      await jump(ms)
+    }
   }
   previewTimer = setTimeout(() => { finish(); onEnd() }, PREVIEW_MS)   // 15 s ab dem tatsächlichen Start
 }
+/** Probe weiterlaufen lassen (zum genaueren Hören): kein automatisches Ende; „Stopp“ bringt die vorherige Musik zurück. */
+export const keepPreview = () => clearTimeout(previewTimer)
 export const stopPreview = () => { clearTimeout(previewTimer); return finish() }
