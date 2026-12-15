@@ -102,6 +102,7 @@ let previewTimer: ReturnType<typeof setTimeout> | undefined
 type Back = { body: Parameters<typeof play>[0]; fallback: Parameters<typeof play>[0] } | 'pause'
 let back: Back | null = null   // shortcut: nur im Speicher – nach Neuladen der App während einer Probe ist die Stelle weg; bei Bedarf in kv ablegen
 let lastBack: Back | null = null   // die echte Musik vor den Proben, auch wenn die Wiederherstellung gerade erst lief
+let songEnd = 0                    // wann der Probe-Song zu Ende ist (0 = Länge unbekannt)
 let curUri: string | undefined     // Song der laufenden Probe
 const probed = new Set<string>()   // alle Songs, die als Probe liefen: nie als „vorherige Musik“ merken
 
@@ -118,6 +119,7 @@ const jump = (ms: number) => (usesWebPlayer() ? sdk.seek(ms) as Promise<void> : 
 export async function preview(uri: string, onEnd: () => void, at = PREVIEW_AT) {
   clearTimeout(previewTimer)
   const dur = (await api(`/tracks/${uri.split(':').pop()}`).catch(() => null))?.duration_ms as number | undefined
+  const t0 = Date.now()
   const ms = Math.round(dur ? Math.max(0, Math.min(dur * at, dur - PREVIEW_MS - 5_000)) : 40_000)   // Länge unbekannt: ab 0:40
   if (back && curUri === uri) {   // derselbe Song läuft schon als Probe: nur springen, nicht neu starten (kein zweiter „Abspielvorgang“ bei Spotify)
     await jump(ms)
@@ -143,8 +145,13 @@ export async function preview(uri: string, onEnd: () => void, at = PREVIEW_AT) {
       await jump(ms)
     }
   }
+  songEnd = dur ? t0 + dur - ms : 0
   previewTimer = setTimeout(() => { finish(); onEnd() }, PREVIEW_MS)   // 15 s ab dem tatsächlichen Start
 }
-/** Probe weiterlaufen lassen (zum genaueren Hören): kein automatisches Ende; „Stopp“ bringt die vorherige Musik zurück. */
-export const keepPreview = () => clearTimeout(previewTimer)
+/** Probe weiterlaufen lassen (zum genaueren Hören): endet erst mit „Stopp“ oder wenn der Song durch ist – dann kommt die vorherige Musik zurück. */
+// shortcut: Ende nach Rechnung (Länge minus Startstelle); pausiert man den Song zwischendurch, kommt die Musik zu früh zurück – bei Bedarf Zustand abfragen
+export const keepPreview = (onEnd: () => void) => {
+  clearTimeout(previewTimer)
+  if (songEnd) previewTimer = setTimeout(() => { finish(); onEnd() }, Math.max(0, songEnd - Date.now()) + 800)
+}
 export const stopPreview = () => { clearTimeout(previewTimer); return finish() }

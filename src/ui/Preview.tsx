@@ -17,5 +17,5 @@ export function Preview({ uri, onError }: { uri: string; onError: (m: string) =>
   }
   return <span className="actions">{SPOTS.map((_, i) => <button key={i} className={'pill glass mini' + (on === i ? ' hot' : '')} aria-pressed={on === i} onClick={() => click(i)}>
     {on === i ? (kept ? '■ Stopp, zurück zur Musik' : '■ Stopp') : `▶ Probe ${i + 1}`}</button>)}
-    {on !== null && !kept && <button className="pill glass mini" onClick={() => { keepPreview(); setKept(true) }}>Weiterlaufen</button>}</span>
+    {on !== null && !kept && <button className="pill glass mini" onClick={() => { keepPreview(() => { setOn(null); setKept(false); reset = null }); setKept(true) }}>Weiterlaufen</button>}</span>
 }

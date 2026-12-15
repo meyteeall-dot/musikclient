@@ -10,6 +10,7 @@ const PROBE = '{"is_playing":true,"progress_ms":70000,"item":{"uri":"spotify:tra
     const rq = r.request(), u = rq.url(), j = body => r.fulfill({ status: 200, contentType: 'application/json', body })
     if (rq.method() === 'PUT' && u.includes('/me/player/play')) plays.push(rq.postData())
     if (u.endsWith('/v1/me/player') && rq.method() === 'GET') return j(n++ === 0 ? OLD : PROBE)   // danach sieht Spotify nur noch die Probe
+    if (u.includes('/tracks/short')) return j('{"duration_ms":22000}')
     if (u.includes('/tracks/')) return j('{"duration_ms":200000}')
     r.fulfill({ status: 204 })
   })
@@ -21,10 +22,15 @@ const PROBE = '{"is_playing":true,"progress_ms":70000,"item":{"uri":"spotify:tra
   const restores = plays.filter(x => x.includes('context_uri'))
   const lastOk = restores.length === 2 && restores.every(x => x.includes('spotify:track:old') && x.includes('12345'))
   const before = plays.length
-  await p.evaluate(async () => { await window.P.preview('spotify:track:abc', () => { window.__end = true }, .25); window.P.keepPreview() })
+  await p.evaluate(async () => { await window.P.preview('spotify:track:abc', () => { window.__end = true }, .25); window.P.keepPreview(() => {}) })
   await p.waitForTimeout(17000)
   const noAuto = plays.length === before + 1 && !(await p.evaluate(() => window.__end))
   await p.evaluate(() => window.P.stopPreview()); await p.waitForTimeout(500)
   const back = plays.at(-1).includes('spotify:track:old')
-  console.log(JSON.stringify({ lastOk, noAuto, back, restores: restores.length })); console.log('ok=' + (lastOk && noAuto && back)); await b.close()
+  // 3) Weiterlaufen bis der Song durch ist: dann kommt die Musik von selbst zurück
+  const b2 = plays.length
+  await p.evaluate(async () => { await window.P.preview('spotify:track:short', () => {}, .25); window.P.keepPreview(() => {}) })
+  await p.waitForTimeout(21000)
+  const atEnd = plays.length === b2 + 2 && plays.at(-1).includes('spotify:track:old')
+  console.log(JSON.stringify({ lastOk, noAuto, back, atEnd, restores: restores.length })); console.log('ok=' + (lastOk && noAuto && back && atEnd)); await b.close()
 })()
