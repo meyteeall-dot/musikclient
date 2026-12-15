@@ -99,12 +99,30 @@ const PREVIEW_MS = 15_000
 // Genauer ginge mit einer eigenen Analyse der lautesten Passage, bräuchte aber Audiodaten
 const PREVIEW_AT = .35
 let previewTimer: ReturnType<typeof setTimeout> | undefined
-/** Hörprobe: im aktiven Gerät oder Browser-Player, 15 s ab dem ersten Drittel des Songs, dann Pause. Die Spotify-App wird nicht geöffnet. */
+type Back = { body: Parameters<typeof play>[0]; fallback: Parameters<typeof play>[0] } | 'pause'
+let back: Back | null = null   // shortcut: nur im Speicher – nach Neuladen der App während einer Probe ist die Stelle weg; bei Bedarf in kv ablegen
+
+/** Danach dort weiterspielen, wo die Musik vor der Probe war (Playlist, Song, Stelle); lief nichts, nur anhalten. */
+async function finish() {
+  const r = back; back = null
+  if (!r || r === 'pause') return pause().catch(() => {})
+  try { await play(r.body) } catch { await play(r.fallback).catch(() => {}) }   // Kontext (z. B. Künstlerseite) ohne Startsong: nur der Song
+}
+
+/** Hörprobe: im aktiven Gerät oder Browser-Player, 15 s ab dem ersten Drittel des Songs. Die Spotify-App wird nicht geöffnet.
+    Lief vorher Musik, merkt sich die App Playlist, Song und Stelle und setzt sie danach genau dort fort. */
 export async function preview(uri: string, onEnd: () => void, at = PREVIEW_AT) {
   clearTimeout(previewTimer)
+  if (!back) {   // zweite Probe direkt nach der ersten: die ursprüngliche Stelle behalten
+    const j = await api('/me/player').catch(() => null)
+    back = j?.is_playing && j.item?.uri ? {
+      body: { ...(j.context?.uri ? { context_uri: j.context.uri, offset: { uri: j.item.uri } } : { uris: [j.item.uri] }), position_ms: j.progress_ms ?? 0 },
+      fallback: { uris: [j.item.uri], position_ms: j.progress_ms ?? 0 },
+    } : 'pause'
+  }
   const dur = (await api(`/tracks/${uri.split(':').pop()}`).catch(() => null))?.duration_ms as number | undefined
   const from = dur ? Math.max(0, Math.min(dur * at, dur - PREVIEW_MS - 5_000)) : 40_000   // Länge unbekannt: ab 0:40
-  await play({ uris: [uri], position_ms: Math.round(from) })
-  previewTimer = setTimeout(() => { pause().catch(() => {}); onEnd() }, PREVIEW_MS)
+  try { await play({ uris: [uri], position_ms: Math.round(from) }) } catch (e) { back = null; throw e }
+  previewTimer = setTimeout(() => { finish(); onEnd() }, PREVIEW_MS)
 }
-export const stopPreview = () => { clearTimeout(previewTimer); return pause() }
+export const stopPreview = () => { clearTimeout(previewTimer); return finish() }
