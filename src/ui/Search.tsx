@@ -4,6 +4,7 @@ import { searchTracks, type SearchHit } from '../spotify/api'
 import { play } from '../spotify/player'
 import { Cover, CoverRow } from './Cover'
 import { Preview } from './Preview'
+import { showUndo } from './Undo'
 
 /** Song suchen → 3 Playlist-Vorschläge mit Begründung → Hinzufügen. */
 export function Search({ onError, onAdded }: { onError: (m: string) => void; onAdded: () => void }) {
@@ -55,8 +56,9 @@ export function SongSuggest({ song, back, onBack, onError, onAdded }: { song: Se
     const s = res!.suggestions[i]
     setAdded(a => ({ ...a, [s.playlist.id]: 'busy' }))
     try {
-      await choose(song, s.playlist, res!.suggestions.map(x => x.playlist.id))
+      const undo = await choose(song, s.playlist, res!.suggestions.map(x => x.playlist.id))
       setAdded(a => ({ ...a, [s.playlist.id]: 'done' })); onAdded()
+      showUndo(`„${song.name}“ → ${s.playlist.name}`, async () => { await undo(); setAdded(a => { const { [s.playlist.id]: _, ...r } = a; return r }); onAdded() })
     } catch (e) { setAdded(a => { const { [s.playlist.id]: _, ...r } = a; return r }); onError((e as Error).message) }
   }
   const no = async (i: number) => {   // „auf keinen Fall": merken und Karte entfernen

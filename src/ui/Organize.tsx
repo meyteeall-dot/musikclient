@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Playlist, Profile } from '../data/db'
+import { progress } from '../features/fit'
 import { addFolder, CATS, deleteFolder, flatFolders, getOrg, moveTo, pathOf, renameFolder, saveOrg, setCat, type Cat, type Org } from '../features/organize'
 import { CoverRow } from './Cover'
 
@@ -15,6 +16,11 @@ export function Playlists({ items, profiles, excluded, noLearn, onOpen, onManage
   const [target, setTarget] = useState('')
   const [done, setDone] = useState('')   // Rückmeldung nach „In Ordner legen“
   useEffect(() => { getOrg().then(setOrg) }, [])
+  const [prog, setProg] = useState<Record<string, string>>({})   // Quell-Playlist → „x von y einsortiert“
+  useEffect(() => {
+    if (!org) return
+    for (const p of items) if (org.cat[p.id] === 'source') progress(p).then(r => setProg(o => ({ ...o, [p.id]: `${r.total - r.sorted} offen` })))
+  }, [org, items])
   if (!org) return null
   const change = (o: Org) => { setOrg(o); saveOrg(o) }
   const ask = (q: string, v = '') => (window.prompt(q, v) ?? '').trim()
@@ -46,7 +52,7 @@ export function Playlists({ items, profiles, excluded, noLearn, onOpen, onManage
     {shown.map(p => {
       const pr = profiles.get(p.id), c = org.cat[p.id], sel = pick?.has(p.id)
       return <li key={p.id}><CoverRow image={p.image} title={`${sel ? '✓ ' : ''}${p.name}`} onClick={() => pick ? toggle(p.id) : onOpen(p.id)} accent={sel || excluded.has(p.id) || noLearn.has(p.id)}
-        sub={`${p.total} Songs · ${p.ownedByMe ? 'eigene' : p.owner}${c ? ` · ${CATS[c]}` : ''}${folderOf(p.id) ? ` · 📁 ${pathOf(org, folderOf(p.id)).map(f => f.name).join(' › ')}` : ''}${excluded.has(p.id) ? ' · nicht vorschlagen' : ''}${noLearn.has(p.id) ? ' · kein Vorbild' : ''}${p.tracksBlocked ? ' · Tracks gesperrt' : p.tracksSnapshot ? '' : ' · wird noch eingelesen'}`}
+        sub={`${p.total} Songs · ${p.ownedByMe ? 'eigene' : p.owner}${c ? ` · ${CATS[c]}` : ''}${c === 'source' && prog[p.id] ? ` · ${prog[p.id]}` : ''}${folderOf(p.id) ? ` · 📁 ${pathOf(org, folderOf(p.id)).map(f => f.name).join(' › ')}` : ''}${excluded.has(p.id) ? ' · nicht vorschlagen' : ''}${noLearn.has(p.id) ? ' · kein Vorbild' : ''}${p.tracksBlocked ? ' · Tracks gesperrt' : p.tracksSnapshot ? '' : ' · wird noch eingelesen'}`}
         extra={pr && <small className="prof">{[pr.genres.slice(0, 2).join(', '), pr.era, pr.mood].filter(Boolean).join(' · ')}</small>} /></li>
     })}
     {!shown.length && !subs.length && <li className="cap">Hier ist nichts.</li>}

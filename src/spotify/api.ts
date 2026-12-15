@@ -78,4 +78,7 @@ export const searchTracks = async (q: string): Promise<SearchHit[]> =>
 export const addToPlaylist = (playlistId: string, uri: string) =>
   api(`/playlists/${playlistId}/items`, { method: 'POST', body: JSON.stringify({ uris: [uri] }) })
 
+export const removeFromPlaylist = (playlistId: string, uri: string) =>
+  api(`/playlists/${playlistId}/items`, { method: 'DELETE', body: JSON.stringify({ items: [{ uri }] }) })
+
 export const me = () => api<{ id: string; display_name: string }>('/me')

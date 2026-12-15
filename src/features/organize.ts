@@ -42,3 +42,9 @@ export function pathOf(o: Org, id?: string): Folder[] {
   for (let f = o.folders.find(x => x.id === id); f; f = o.folders.find(x => x.id === f!.parent)) out.unshift(f)
   return out
 }
+
+/** Tageszähler „heute einsortiert“ (aus Quell-Playlists). */
+export const DAILY_GOAL = 25
+const today = () => new Date().toISOString().slice(0, 10)
+export const getDaily = async () => { const d = await kv.get<{ day: string; n: number }>('daily'); return d?.day === today() ? d.n : 0 }
+export const bumpDaily = async (by: number) => kv.set('daily', { day: today(), n: Math.max(0, (await getDaily()) + by) })

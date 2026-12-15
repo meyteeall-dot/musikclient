@@ -17,6 +17,7 @@ import { CoverRow } from './Cover'
 import { Player } from './Player'
 import { PlaylistView } from './PlaylistView'
 import { Playlists } from './Organize'
+import { UndoBar } from './Undo'
 import { Search } from './Search'
 import { Tools } from './Tools'
 import { applyGlass, applyTheme, GLASS_DEFAULTS, GLASS_SLIDERS, THEMES, type GlassValues, type ThemeId } from './glass/engine'
@@ -140,6 +141,7 @@ export function App() {
         <span className="v">{loggedIn ? status : 'nicht verbunden'}</span>
       </div>
 
+      <UndoBar onError={setError} />
       {error && <div className="panel glass error" onClick={() => setError('')}>{error}</div>}
 
       <Scroll key={`${tab}${openId ?? ''}${manage}${fresh}`}>

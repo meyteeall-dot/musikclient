@@ -100,10 +100,10 @@ const PREVIEW_MS = 15_000
 const PREVIEW_AT = .35
 let previewTimer: ReturnType<typeof setTimeout> | undefined
 /** Hörprobe: im aktiven Gerät oder Browser-Player, 15 s ab dem ersten Drittel des Songs, dann Pause. Die Spotify-App wird nicht geöffnet. */
-export async function preview(uri: string, onEnd: () => void) {
+export async function preview(uri: string, onEnd: () => void, at = PREVIEW_AT) {
   clearTimeout(previewTimer)
   const dur = (await api(`/tracks/${uri.split(':').pop()}`).catch(() => null))?.duration_ms as number | undefined
-  const from = dur ? Math.max(0, Math.min(dur * PREVIEW_AT, dur - PREVIEW_MS - 5_000)) : 40_000   // Länge unbekannt: ab 0:40
+  const from = dur ? Math.max(0, Math.min(dur * at, dur - PREVIEW_MS - 5_000)) : 40_000   // Länge unbekannt: ab 0:40
   await play({ uris: [uri], position_ms: Math.round(from) })
   previewTimer = setTimeout(() => { pause().catch(() => {}); onEnd() }, PREVIEW_MS)
 }

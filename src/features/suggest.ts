@@ -2,11 +2,12 @@
    dann eine KI-Anfrage, die aus den Kandidaten die 3 besten wählt und begründet. Ohne KI: die 3 mit den meisten Punkten. */
 import { completeJson, hasAi, status, type AiRequest } from '../ai'
 import { db, kv, type Choice, type Playlist, type Profile, type Track } from '../data/db'
-import { addToPlaylist } from '../spotify/api'
+import { addToPlaylist, removeFromPlaylist } from '../spotify/api'
 import { getLessons, type Lesson } from './lessons'
 import { getStyles, styleMatch } from './style'
 import { getNotes } from './notes'
-import { getOrg } from './organize'
+import { bumpDaily, getOrg } from './organize'
+import { norm } from './tools'
 import { GUIDE } from './guide'
 import { DEFAULT_SOUND, soundOf, soundVotes, type SoundParams } from './sound'
 
@@ -278,15 +279,29 @@ function localReason(song: Track, c: Cand) {
   return c.prof?.summary || 'Allgemein passend.'
 }
 
-/** Song hinzufügen und die Wahl fürs Lernen merken. */
-export async function choose(song: Track, playlist: Playlist, suggested: string[]) {
+/** Song hinzufügen und die Wahl fürs Lernen merken. from: Quell-Playlist, aus der der Song dabei entfernt wird.
+    Gibt eine Funktion zurück, die alles wieder rückgängig macht (Rückgängig-Knopf). */
+export async function choose(song: Track, playlist: Playlist, suggested: string[], from?: Playlist) {
   cache.clear()
-  await addToPlaylist(playlist.id, song.uri)
   const d = await db
-  await d.add('choices', { trackId: song.id, artistIds: song.artistIds, playlistId: playlist.id, suggested, at: Date.now() })
+  const have = (await d.get('tracks', playlist.id))?.tracks ?? []
+  const dupe = have.find(t => t.id !== song.id && norm(t) === norm(song))   // andere Version desselben Songs schon drin
+  if (dupe && !confirm(`Eine andere Version („${dupe.name}“) liegt schon in „${playlist.name}“. Trotzdem hinzufügen?`)) throw new Error('Nicht hinzugefügt.')
+  await addToPlaylist(playlist.id, song.uri)
+  if (from) await removeFromPlaylist(from.id, song.uri)
+  const id = await d.add('choices', { trackId: song.id, artistIds: song.artistIds, playlistId: playlist.id, suggested, at: Date.now() })
   // Sofort lokal vermerken, damit der Song als „schon drin" gilt; der nächste Abgleich liest die Playlist ohnehin neu
-  const pt = await d.get('tracks', playlist.id)
-  if (pt) { pt.tracks.push(song); await d.put('tracks', pt) }
+  const local = async (pl: string, f: (t: Track[]) => Track[]) => { const pt = await d.get('tracks', pl); if (pt) { pt.tracks = f(pt.tracks); await d.put('tracks', pt) } }
+  await local(playlist.id, t => [...t, song])
+  if (from) { await local(from.id, t => t.filter(x => x.id !== song.id)); await bumpDaily(1) }
+  return async () => {
+    cache.clear()
+    await removeFromPlaylist(playlist.id, song.uri)
+    if (from) await addToPlaylist(from.id, song.uri)
+    await d.delete('choices', id)
+    await local(playlist.id, t => t.filter(x => x.id !== song.id))
+    if (from) { await local(from.id, t => [...t, song]); await bumpDaily(-1) }
+  }
 }
 
 /** „Auf keinen Fall": diese Playlist für diesen Song nie wieder, für denselben Künstler deutlich seltener. */

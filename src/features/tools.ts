@@ -36,7 +36,7 @@ ${others.map((o, i) => `${i}: ${o.name}${profOf.get(o.id) ? ` (${profOf.get(o.id
 export interface Dupe { playlist: Playlist; name: string; count: number; versions: boolean }
 
 // "Song - Remastered 2011", "Song (feat. X)", "Song – Radio Edit" → "song"
-const norm = (t: Track) => `${t.artists[0]}|${t.name}`.toLowerCase().replace(/\s*[-–(\[].*(remaster|edit|version|mix|live|feat|mono|stereo|deluxe).*$/i, '').trim()
+export const norm = (t: Track) => `${t.artists[0]}|${t.name}`.toLowerCase().replace(/\s*[-–(\[].*(remaster|edit|version|mix|live|feat|mono|stereo|deluxe).*$/i, '').trim()
 
 /** Doppelte Songs innerhalb einer Playlist: genau gleich oder andere Version desselben Songs. Lokal, ohne Anfragen. */
 export async function findDuplicates(): Promise<Dupe[]> {
