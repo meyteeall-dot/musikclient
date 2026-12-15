@@ -4,6 +4,7 @@ import { findFits, progress, sortPlan, type Found, type Plan } from '../features
 import { health } from '../features/health'
 import { DAILY_GOAL, getDaily, getOrg } from '../features/organize'
 import { choose } from '../features/suggest'
+import { PickPlaylist } from './PickPlaylist'
 import { Preview } from './Preview'
 import { showUndo } from './Undo'
 
@@ -23,6 +24,7 @@ export function Fits({ p, hasTracks, own, onError, onChanged }: { p: Playlist; h
   const [move, setMove] = useState(true)                 // aus der Quell-Playlist entfernen
   const [stat, setStat] = useState<{ sorted: number; total: number; today: number } | null>(null)
   const [hl, setHl] = useState<Health | null>(null)
+  const [pickFor, setPickFor] = useState<Track | null>(null)   // Song, für den eine eigene Playlist gewählt wird
   const source = cat === 'source'
   const moving = source && own && move
   const refresh = () => { if (source) Promise.all([progress(p), getDaily()]).then(([a, today]) => setStat({ ...a, today })) }
@@ -69,6 +71,7 @@ export function Fits({ p, hasTracks, own, onError, onChanged }: { p: Playlist; h
           {done.has(key(f.track, p)) ? 'Hinzugefügt ✓' : 'Hinzufügen'}</button>
       </div>)}
     </section>}
+    {pickFor && <PickPlaylist title={`„${pickFor.name}“ in welche Playlist?`} onPick={to => { add(pickFor, to); setPickFor(null) }} onClose={() => setPickFor(null)} />}
     {Array.isArray(plan) && <section className="panel glass">
       <h2>Sortiervorschläge</h2>
       {!plan.length && <p className="cap left">{source ? 'Alles einsortiert – hier ist nichts mehr offen. 🎉' : 'Keine Songs zum Sortieren.'}</p>}
@@ -83,6 +86,7 @@ export function Fits({ p, hasTracks, own, onError, onChanged }: { p: Playlist; h
         {x.to.map(t => <div key={t.playlist.id}><small>{t.reason}</small>
           <button className="pill glass" disabled={done.has(key(x.track, t.playlist))} onClick={() => add(x.track, t.playlist)}>
             {done.has(key(x.track, t.playlist)) ? `In „${t.playlist.name}“ ✓` : `→ ${t.playlist.name}`}</button></div>)}
+        <button className="pill glass mini" onClick={() => setPickFor(x.track)}>Andere Playlist …</button>
       </div>)}
       {more && <button className="pill glass hot" onClick={() => run(from + 25)}>Nächste 25</button>}
       {!!plan.length && !source && <p className="cap left">Aus dieser Playlist entfernen geht weiterhin in Spotify.</p>}

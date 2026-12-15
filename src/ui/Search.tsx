@@ -3,6 +3,8 @@ import { choose, reject, suggest, type SuggestResult } from '../features/suggest
 import { searchTracks, type SearchHit } from '../spotify/api'
 import { play } from '../spotify/player'
 import { Cover, CoverRow } from './Cover'
+import type { Playlist } from '../data/db'
+import { PickPlaylist } from './PickPlaylist'
 import { Preview } from './Preview'
 import { showUndo } from './Undo'
 
@@ -46,6 +48,8 @@ function Sugg(p: { image?: string; name: string; reason: string; votes?: string;
 export function SongSuggest({ song, back, onBack, onError, onAdded }: { song: SearchHit; back: string; onBack: () => void; onError: (m: string) => void; onAdded: () => void }) {
   const [res, setRes] = useState<SuggestResult | null>(null)
   const [added, setAdded] = useState<Record<string, 'busy' | 'done'>>({})
+  const [picking, setPicking] = useState(false)   // „Doch eine andere Playlist“
+  const [own, setOwn] = useState<Playlist[]>([])     // selbst gewählte, schon hinzugefügte
   useEffect(() => { suggest(song).then(setRes, e => { onError((e as Error).message); onBack() }) }, [song.id])
   useEffect(() => { // eigene Ansicht im selben Scrollbereich: beim Öffnen und Schließen nach oben
     dispatchEvent(new Event('glass-scroll-top'))
@@ -61,6 +65,14 @@ export function SongSuggest({ song, back, onBack, onError, onAdded }: { song: Se
       showUndo(`„${song.name}“ → ${s.playlist.name}`, async () => { await undo(); setAdded(a => { const { [s.playlist.id]: _, ...r } = a; return r }); onAdded() })
     } catch (e) { setAdded(a => { const { [s.playlist.id]: _, ...r } = a; return r }); onError((e as Error).message) }
   }
+  const addOwn = async (pl: Playlist) => {   // selbst gewählte Playlist: wie ein Vorschlag, aber ohne Begründung
+    setPicking(false)
+    try {
+      const undo = await choose(song, pl, res?.suggestions.map(x => x.playlist.id) ?? [])
+      setOwn(o => [...o, pl]); onAdded()
+      showUndo(`„${song.name}“ → ${pl.name}`, async () => { await undo(); setOwn(o => o.filter(x => x.id !== pl.id)); onAdded() })
+    } catch (e) { onError((e as Error).message) }
+  }
   const no = async (i: number) => {   // „auf keinen Fall": merken und Karte entfernen
     const s = res!.suggestions[i]
     try { await reject(song, s.playlist); setRes(r => r && { ...r, suggestions: r.suggestions.filter(x => x !== s) }) }
@@ -73,6 +85,9 @@ export function SongSuggest({ song, back, onBack, onError, onAdded }: { song: Se
     {!res && <p className="cap">Mehrere KIs stimmen ab … (höchstens 20 Sekunden)</p>}
     {res?.suggestions.map((s, i) => <Sugg key={s.playlist.id} image={s.playlist.image} name={s.playlist.name} reason={s.reason} votes={s.votes}
       state={added[s.playlist.id]} onAdd={() => add(i)} onNever={() => no(i)} />)}
+    {own.map(pl => <p key={pl.id} className="cap">Zusätzlich hinzugefügt: {pl.name} ✓</p>)}
+    {picking ? <PickPlaylist title="Eigene Playlist wählen" onPick={addOwn} onClose={() => setPicking(false)} />
+      : <div className="actions center"><button className="pill glass" onClick={() => setPicking(true)}>Andere Playlist wählen</button></div>}
     {res && !res.suggestions.length && <p className="cap">Keine eigene Playlist gefunden, in die der Song noch passt.</p>}
     {res?.contains.length ? <p className="cap">Schon drin in: {res.contains.map(p => p.name).join(', ')}</p> : null}
     {res && <p className="cap">Vorschläge von: {res.provider}</p>}
