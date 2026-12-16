@@ -57,6 +57,9 @@ function tick(now: number) {
 export const flow = { v: 0 }
 const inScroll = new WeakMap<Element, boolean>()
 
+/** Haptik: kurzes Vibrieren (Android). // shortcut: iPad/iPhone-Safari kennt keine Vibration – dort bleibt es bei der sichtbaren Rückmeldung; kein Ein/Aus-Schalter */
+export const buzz = (ms: number | number[]) => { if (!RM) navigator.vibrate?.(ms) }
+
 const radii = new WeakMap<Element, number>()   // getComputedStyle pro Bild und Cover wäre am iPad spürbar
 const radiusOf = (el: Element) => { let r = radii.get(el); if (r == null) radii.set(el, r = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0); return r }
 
@@ -157,6 +160,7 @@ export function initGlass(cv: HTMLCanvasElement) {
 
   const grabs = new Map<number, Lens>()
   document.addEventListener('pointerdown', e => {
+    if ((e.target as Element).closest?.('button, a, select, label, [role=tab]')) buzz(7)   // Tippen auf Bedienelemente fühlt sich an wie ein Klick
     const el = (e.target as Element).closest?.('.glass') as HTMLElement | null
     if (!el) return
     const L = lensOf(el), r = el.getBoundingClientRect()
@@ -179,7 +183,7 @@ export function initGlass(cv: HTMLCanvasElement) {
     const L = grabs.get(e.pointerId)
     if (!L) return
     grabs.delete(e.pointerId)
-    if (L.pend && e.type === 'pointerup' && !RM) L.sv += 14   // kurzer Tipp: deutliches Nachwabbeln
+    if (L.pend && e.type === 'pointerup' && !RM) L.sv += L.fixed || L.big ? 7 : 14   // kurzer Tipp: deutliches Nachwabbeln, feste Flächen weniger
     L.pend = null; L.grab = null
   }
   document.addEventListener('pointerup', release, true); document.addEventListener('pointercancel', release, true)
@@ -221,8 +225,8 @@ export function initGlass(cv: HTMLCanvasElement) {
       tx = ex * f; ty = ey * f
     }
     let sc = inScroll.get(L.el); if (sc === undefined) inScroll.set(L.el, sc = !!L.el.closest('.scroll'))   // Kopfleiste und Tab-Leiste bleiben ruhig
-    if (!held && !L.fixed && sc) {   // Flüssig: beim Scrollen hinkt jede Linse etwas hinterher, weiter unten stärker – wie eine Welle
-      const lag = Math.max(-20, Math.min(20, flow.v * .016 * (.5 + cy / innerHeight)))
+    if (!held && sc) {   // Flüssig: beim Scrollen hinkt jede Linse etwas hinterher, weiter unten stärker – wie eine Welle
+      const lag = Math.max(-20, Math.min(20, flow.v * .016 * (.5 + cy / innerHeight) * (L.fixed || L.big ? .3 : 1)))   // feste Flächen schwappen nur leicht
       ty += lag
     }
     const k = held ? 520 : 170, c = held ? 40 : 5.2   // losgelassen: weicher und länger nachschwingend
@@ -307,7 +311,7 @@ export function initGlass(cv: HTMLCanvasElement) {
       const hw = r.width / 2, hh = r.height / 2, cx = r.left + hw, cy = r.top + hh
       if (L.pend && performance.now() - L.pend.at > 110) { L.grab = L.pend.id; L.pend = null }   // Finger ruht: jetzt festhalten
       if (!RM) physics(L, hw, hh, cx, cy, dt)
-      const S = 1 + (L.fixed ? .025 : .09) * L.s
+      const S = 1 + (L.fixed ? .03 : .09) * L.s
       const ext = Math.hypot(L.dx, L.dy) + Math.max(hw, hh) * Math.abs(S - 1)
       const rad = radius(L, r.width, r.height), bev = Math.max(9, Math.min(46, Math.min(hw, hh) * .62, rad))
       L.g = el.classList.contains('down') ? 1 : L.g * .94
