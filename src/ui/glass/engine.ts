@@ -53,6 +53,10 @@ function tick(now: number) {
   requestAnimationFrame(tick)
 }
 
+/** Scrollgeschwindigkeit (px/s, positiv = Inhalt wandert nach oben): das Glas hängt dem Inhalt hinterher und schwappt nach (scroll.ts setzt sie). */
+export const flow = { v: 0 }
+const inScroll = new WeakMap<Element, boolean>()
+
 const radii = new WeakMap<Element, number>()   // getComputedStyle pro Bild und Cover wäre am iPad spürbar
 const radiusOf = (el: Element) => { let r = radii.get(el); if (r == null) radii.set(el, r = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0); return r }
 
@@ -175,7 +179,7 @@ export function initGlass(cv: HTMLCanvasElement) {
     const L = grabs.get(e.pointerId)
     if (!L) return
     grabs.delete(e.pointerId)
-    if (L.pend && e.type === 'pointerup' && !RM) L.sv += 6   // kurzer Tipp: kleines Nachfedern statt voller Delle
+    if (L.pend && e.type === 'pointerup' && !RM) L.sv += 14   // kurzer Tipp: deutliches Nachwabbeln
     L.pend = null; L.grab = null
   }
   document.addEventListener('pointerup', release, true); document.addEventListener('pointercancel', release, true)
@@ -216,10 +220,15 @@ export function initGlass(cv: HTMLCanvasElement) {
       const ex = L.px - L.p0x, ey = L.py - L.p0y, f = .7 / (1 + Math.hypot(ex, ey) / R)   // Gummiband
       tx = ex * f; ty = ey * f
     }
-    const k = held ? 520 : 190, c = held ? 40 : 6.5
+    let sc = inScroll.get(L.el); if (sc === undefined) inScroll.set(L.el, sc = !!L.el.closest('.scroll'))   // Kopfleiste und Tab-Leiste bleiben ruhig
+    if (!held && !L.fixed && sc) {   // Flüssig: beim Scrollen hinkt jede Linse etwas hinterher, weiter unten stärker – wie eine Welle
+      const lag = Math.max(-20, Math.min(20, flow.v * .016 * (.5 + cy / innerHeight)))
+      ty += lag
+    }
+    const k = held ? 520 : 170, c = held ? 40 : 5.2   // losgelassen: weicher und länger nachschwingend
     L.vx += (k * (tx - L.dx) - c * L.vx) * dt; L.dx += L.vx * dt
     L.vy += (k * (ty - L.dy) - c * L.vy) * dt; L.dy += L.vy * dt
-    L.sv += (300 * ((held && (!L.big || L.fixed) ? 1 : 0) - L.s) - 9 * L.sv) * dt; L.s += L.sv * dt
+    L.sv += (300 * ((held && (!L.big || L.fixed) ? 1 : 0) - L.s) - 6.5 * L.sv) * dt; L.s += L.sv * dt
     if (L.follow) {   // Inhalt schwimmt ein Stück mit
       const fx = L.dx * .45, fy = L.dy * .45
       if (Math.abs(fx - L.cdx) > .1 || Math.abs(fy - L.cdy) > .1) {
@@ -298,7 +307,7 @@ export function initGlass(cv: HTMLCanvasElement) {
       const hw = r.width / 2, hh = r.height / 2, cx = r.left + hw, cy = r.top + hh
       if (L.pend && performance.now() - L.pend.at > 110) { L.grab = L.pend.id; L.pend = null }   // Finger ruht: jetzt festhalten
       if (!RM) physics(L, hw, hh, cx, cy, dt)
-      const S = 1 + (L.fixed ? .02 : .07) * L.s
+      const S = 1 + (L.fixed ? .025 : .09) * L.s
       const ext = Math.hypot(L.dx, L.dy) + Math.max(hw, hh) * Math.abs(S - 1)
       const rad = radius(L, r.width, r.height), bev = Math.max(9, Math.min(46, Math.min(hw, hh) * .62, rad))
       L.g = el.classList.contains('down') ? 1 : L.g * .94
