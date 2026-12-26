@@ -3,7 +3,7 @@ import { flow, onFrame } from './engine'
 /** Wischen irgendwo auf dem Bildschirm scrollt diesen Bereich. Touch-/Maus-/Rad-Scrollen mit Schwung und Gummiband, getaktet mit dem Glas (onFrame). Gibt Aufräumfunktion zurück. */
 export function glassScroll(box: HTMLElement) {
   const inner = box.firstElementChild as HTMLElement
-  let y = 0, v = 0, shown = NaN, moved = false, prevY = 0
+  let y = 0, v = 0, shown = NaN, moved = false
   let drag: { id: number; y0: number; s0: number; last: number; t: number } | null = null
   const max = () => Math.max(0, inner.offsetHeight - box.clientHeight)
   const clamp = (n: number) => Math.min(max(), Math.max(0, n))
@@ -16,10 +16,8 @@ export function glassScroll(box: HTMLElement) {
       if (Math.abs(v) < 8) v = 0
       if (Math.abs(y - clamp(y)) < .3 && !v) y = clamp(y)
     }
-    flow.v += ((y - prevY) / Math.max(dt, .001) - flow.v) * .35; prevY = y   // geglättete Scrollgeschwindigkeit fürs Nachschwappen
     flow.y = y
-    const at = flow.shift - y
-    if (at !== shown) { inner.style.transform = `translate3d(0,${at}px,0)`; shown = at }
+    if (y !== shown) { inner.style.transform = `translate3d(0,${-y}px,0)`; shown = y }
   })
 
   const down = (e: PointerEvent) => {

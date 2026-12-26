@@ -186,7 +186,6 @@ uniform vec4 uNR[8];  // Mitte, halbe Größe
 uniform vec4 uNJ[8];  // Zug: Anker relativ zur Mitte (xy), Verschiebung (zw)
 uniform vec4 uNQ[8];  // Eckenradius, Quellen-Skalierung, Reichweite des Zugs, Kantenbreite
 uniform vec4 uNG[8];  // Druck-Leuchten: Position, Stärke; w: Brücken-Reichweite dieses Glases
-uniform float uSag[8];  // Schwappen beim Scrollen: ganze Fläche versetzt, zur Mitte hin mehr (symmetrisch, unabhängig vom Finger)
 uniform int uSelf;    // welcher Eintrag dieses Glas ist
 uniform vec4 uBA[4];  // Glasfäden zwischen gebundenen Tropfen: Endpunkt a (xy), b (zw)
 uniform vec4 uBR[4];  // Fadenradius, Übergangs-Reichweite
@@ -197,8 +196,7 @@ in vec2 vP; out vec4 o;
 // Ecken als Superellipse (Exponent 4): laufen weich in die Gerade. Der Radius kommt dafür vergrößert herein (engine.ts, SQ)
 float sq(vec2 v){ v *= v; v *= v; return sqrt(sqrt(v.x + v.y)); }
 vec2 restN(vec2 p, int i){
-  vec2 q = (p - uNR[i].xy) / uNQ[i].y; float sx = clamp(q.x / uNR[i].z, -1., 1.);
-  q.y -= uSag[i] * (1. - .7 * sx * sx);
+  vec2 q = (p - uNR[i].xy) / uNQ[i].y;
   vec2 a = uNJ[i].xy / uNQ[i].y;
   return q - uNJ[i].zw * exp(-dot(q - a, q - a) / (uNQ[i].z * uNQ[i].z));
 }
