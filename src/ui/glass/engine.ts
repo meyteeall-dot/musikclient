@@ -55,7 +55,8 @@ function tick(now: number) {
 
 /** Scrollgeschwindigkeit (px/s, positiv = Inhalt wandert nach oben): das Glas hängt dem Inhalt hinterher und schwappt nach (scroll.ts setzt sie). */
 export const flow = { v: 0 }
-const inScroll = new WeakMap<Element, boolean>()
+// Eine gemeinsame Feder für alle Gläser im Scrollbereich: sie schwappen im selben Takt, statt jedes für sich
+const sag = { y: 0, v: 0 }
 
 /** Haptik: kurzes Vibrieren (Android). // shortcut: iPad/iPhone-Safari kennt keine Vibration – dort bleibt es bei der sichtbaren Rückmeldung; kein Ein/Aus-Schalter */
 export const buzz = (ms: number | number[]) => { if (!RM) navigator.vibrate?.(ms) }
@@ -75,6 +76,7 @@ interface Lens {
   grab: number | null; pend: { id: number; at: number } | null; p0x: number; p0y: number; px: number; py: number; pt: number; fvx: number; fvy: number
   cdx: number; cdy: number; g: number; seen: number
   par: HTMLElement | null; lv: number; thick: number   // umgebendes Glas, Ebene (0 = direkt auf dem Hintergrund), Glasstärke
+  sag: number   // Anteil am gemeinsamen Schwappen (px)
   tap: number; out: number; from: DOMRect | null; t0: number; pcx: number; v: number   // Welle seit, Ausblenden, Herausfließen aus der angetippten Zeile, Tempo der Tab-Linse
 }
 const lenses = new WeakMap<HTMLElement, Lens>()
@@ -85,7 +87,7 @@ function lensOf(el: HTMLElement): Lens {
     lenses.set(el, L = {
     par, lv: par ? lensOf(par).lv + 1 : el.matches('dialog') ? 2 : el.matches(BAR) ? 1 : 0,
     thick: el.matches('.pill, .iconbtn, .seg-b, .ind') ? .75 : el.matches('.row, .seg, .gs-track') ? 1 : 1.35,
-    tap: 0, out: 0, from: null, t0: 0, pcx: 0, v: 0,
+    sag: 0, tap: 0, out: 0, from: null, t0: 0, pcx: 0, v: 0,
     el, r: null, fixed: el.matches(FIXED), big: el.matches(BIG), follow: !el.matches(`${BIG}, .ind, .gs-track`), a: 0,
     dx: 0, dy: 0, vx: 0, vy: 0, s: 0, sv: 0, ax: 0, ay: 0, grab: null, p0x: 0, p0y: 0, px: 0, py: 0, pt: 0, fvx: 0, fvy: 0,
     cdx: 0, cdy: 0, g: 0, seen: -1, pend: null,
@@ -128,7 +130,7 @@ export function initGlass(cv: HTMLCanvasElement) {
     return { p, u: Object.fromEntries(names.map(n => [n, gl.getUniformLocation(p, n)])) }
   }
   const pBg = prog(GL_FULL_VS, GL_BG_FS, ['uRes', 'uPar', 'uT', 'uHot', 'uTA', 'uTB', 'uTF', 'uGlow'])
-  const pLens = prog(GL_LENS_VS, GL_LENS_FS, ['uRes', 'uR', 'uP', 'uDpr', 'uBg', 'uW', 'uM', 'uNR[0]', 'uNJ[0]', 'uNQ[0]', 'uNG[0]', 'uNN', 'uK', 'uSelf', 'uNB', 'uGlowC', 'uLight', 'uClip', 'uGlass', 'uTint', 'uCov', 'uCovR', 'uLp', 'uMat', 'uTC'])
+  const pLens = prog(GL_LENS_VS, GL_LENS_FS, ['uRes', 'uR', 'uP', 'uDpr', 'uBg', 'uW', 'uM', 'uNR[0]', 'uNJ[0]', 'uNQ[0]', 'uNG[0]', 'uSag[0]', 'uNN', 'uK', 'uSelf', 'uNB', 'uGlowC', 'uLight', 'uClip', 'uGlass', 'uTint', 'uCov', 'uCovR', 'uLp', 'uMat', 'uTC'])
   const pCov = prog(GL_LENS_VS, GL_COVER_FS, ['uRes', 'uR', 'uM', 'uRad', 'uClip', 'uDpr', 'uImg', 'uScale', 'uA'])
   const pSh = prog(GL_LENS_VS, GL_SHADOW_FS, ['uRes', 'uR', 'uM', 'uRad', 'uDpr', 'uBlur', 'uA', 'uOff', 'uClip', 'uBg'])
   if (!pBg || !pLens || !pCov || !pSh) return
@@ -208,7 +210,7 @@ export function initGlass(cv: HTMLCanvasElement) {
 
   let w = 0, h = 0, dpr = 1, gx = 0, gy = 0, last = 0, frame = 0
   let tB = T.bg, tA = tB, tF = 1, lightV = T.light; const glow = T.glow.slice()
-  const NR = new Float32Array(32), NJ = new Float32Array(32), NQ = new Float32Array(32), NG = new Float32Array(32)
+  const NR = new Float32Array(32), NJ = new Float32Array(32), NQ = new Float32Array(32), NG = new Float32Array(32), NS = new Float32Array(8)
 
   let cap = 2, slow = 0   // zu langsames Gerät: Auflösung des Glases stufenweise senken statt ruckeln
   function size() {
@@ -245,17 +247,12 @@ export function initGlass(cv: HTMLCanvasElement) {
       const ex = L.px - L.p0x, ey = L.py - L.p0y, f = .7 / (1 + Math.hypot(ex, ey) / R)   // Gummiband
       tx = ex * f; ty = ey * f
     }
-    let sc = inScroll.get(L.el); if (sc === undefined) inScroll.set(L.el, sc = !!L.el.closest('.scroll'))   // Kopfleiste und Tab-Leiste bleiben ruhig
-    if (!held && sc) {   // Flüssig: beim Scrollen hinkt jede Linse etwas hinterher, weiter unten stärker – wie eine Welle
-      const lag = Math.max(-20, Math.min(20, flow.v * .016 * (.5 + cy / innerHeight) * (L.fixed || L.big ? .3 : 1)))   // feste Flächen schwappen nur leicht
-      ty += lag
-    }
     const k = held ? 520 : 170, c = held ? 40 : 5.2   // losgelassen: weicher und länger nachschwingend
     L.vx += (k * (tx - L.dx) - c * L.vx) * dt; L.dx += L.vx * dt
     L.vy += (k * (ty - L.dy) - c * L.vy) * dt; L.dy += L.vy * dt
     L.sv += (300 * ((held && (!L.big || L.fixed) ? 1 : 0) - L.s) - 6.5 * L.sv) * dt; L.s += L.sv * dt
     if (L.follow) {   // Inhalt schwimmt ein Stück mit
-      const fx = L.dx * .45, fy = L.dy * .45
+      const fx = L.dx * .45, fy = L.dy * .45 + L.sag * .8
       if (Math.abs(fx - L.cdx) > .1 || Math.abs(fy - L.cdy) > .1) {
         L.cdx = Math.abs(fx) < .1 ? 0 : fx; L.cdy = Math.abs(fy) < .1 ? 0 : fy
         L.el.style.setProperty('--dx', L.cdx.toFixed(1) + 'px'); L.el.style.setProperty('--dy', L.cdy.toFixed(1) + 'px')
@@ -296,6 +293,11 @@ export function initGlass(cv: HTMLCanvasElement) {
     }
     const dlg = document.querySelector('dialog[open]')
 
+    if (!RM) {   // sanft gedämpft: einmal weich nachschwingen, kein Zittern
+      const goal = Math.max(-14, Math.min(14, flow.v * .011))
+      sag.v += (150 * (goal - sag.y) - 13 * sag.v) * dt; sag.y += sag.v * dt
+    }
+
     // 1) alle sichtbaren Gläser einsammeln und ihre Federn rechnen, nach Ebenen sortiert
     const levels: Item[][] = []
     for (const el of document.querySelectorAll<HTMLElement>('.glass, .ind')) {
@@ -321,12 +323,13 @@ export function initGlass(cv: HTMLCanvasElement) {
         const st = RM ? 0 : Math.min(26, Math.abs(L.v) * .03); hw += st; hh -= st * .22
       }
       if (L.pend && performance.now() - L.pend.at > 110) { L.grab = L.pend.id; L.pend = null }   // Finger ruht: jetzt festhalten
+      L.sag = clip && !L.lv ? sag.y * (L.fixed || L.big || hh > 90 ? .5 : 1) : pl ? pl.sag * .8 : 0   // Knöpfe auf einer Karte gehen mit ihr mit
       if (!RM) physics(L, hw, hh, cx, cy, dt)
       const S = 1 + (L.fixed ? .03 : .09) * L.s, rad = Math.min(radius(L, r.width, r.height) * SQ, hw, hh)
       const bev = Math.max(7, Math.min(46, Math.min(hw, hh) * .62, rad) * L.thick)
       const off = (el as HTMLButtonElement).disabled || el.dataset.dim
       const a = L.a * L.a * (3 - 2 * L.a) * (1 - Math.max(L.out, pl ? pl.out : 0)) * (off ? .4 : 1) * (dlg && !dlg.contains(el) ? .45 : 1)
-      ;(levels[L.lv] ??= []).push({ el, L, hw, hh, cx, cy, rad, bev, S, ext: Math.hypot(L.dx, L.dy) + Math.max(hw, hh) * Math.abs(S - 1), a, clip, thin: el.matches('.pill, .iconbtn') })
+      ;(levels[L.lv] ??= []).push({ el, L, hw, hh, cx, cy, rad, bev, S, ext: Math.hypot(L.dx, L.dy) + Math.abs(L.sag) + Math.max(hw, hh) * Math.abs(S - 1), a, clip, thin: el.matches('.pill, .iconbtn') })
     }
 
     // 2) Cover nach der Ebene ihres Glases: sie liegen direkt unter ihm und werden von ihm gebrochen
@@ -372,7 +375,7 @@ export function initGlass(cv: HTMLCanvasElement) {
     const moving = (x: Item) => Math.abs(x.L.dx) + Math.abs(x.L.dy) + Math.abs(x.L.s) * 10 > .6
     const shadow = (x: Item) => {
       const blur = (x.thin ? 9 : x.L.thick > 1 ? 24 : 17), vx = x.cx - lx, vy = x.cy - ly, n = Math.hypot(vx, vy) || 1, o = blur * .55
-      gl!.uniform4f(US.uR, x.cx * dpr, x.cy * dpr, x.hw * dpr, x.hh * dpr); gl!.uniform1f(US.uM, (blur * 2) * dpr)
+      gl!.uniform4f(US.uR, x.cx * dpr, (x.cy + x.L.sag * .6) * dpr, x.hw * dpr, x.hh * dpr); gl!.uniform1f(US.uM, (blur * 2) * dpr)
       gl!.uniform1f(US.uRad, x.rad * .7 * dpr); gl!.uniform1f(US.uBlur, blur * dpr); gl!.uniform1f(US.uA, x.a * (.5 - .3 * lightV))
       gl!.uniform2f(US.uOff, vx / n * o * dpr, vy / n * o * dpr); gl!.uniform4fv(US.uClip, clipOf(x.clip))
       gl!.drawArrays(gl!.TRIANGLES, 0, 6)
@@ -384,10 +387,10 @@ export function initGlass(cv: HTMLCanvasElement) {
       const near = x.thin && !RM ? all.filter(y => y !== x && y.thin && Math.abs(y.cx - cx) - y.hw - hw < 16 && Math.abs(y.cy - cy) - y.hh - hh < 16 && (moving(x) || moving(y))).slice(0, 7) : []
       ;[x, ...near].forEach((y, i) => {
         NR.set([y.cx * dpr, y.cy * dpr, y.hw * dpr, y.hh * dpr], i * 4); NJ.set([y.L.ax * dpr, y.L.ay * dpr, y.L.dx * dpr, y.L.dy * dpr], i * 4)
-        NQ.set([y.rad * dpr, y.S, sigOf(y.L, y.hw, y.hh) * dpr, y.bev * dpr], i * 4); NG.set([y.cx * dpr, y.cy * dpr, y.L.g, 0], i * 4)
+        NQ.set([y.rad * dpr, y.S, sigOf(y.L, y.hw, y.hh) * dpr, y.bev * dpr], i * 4); NG.set([y.cx * dpr, y.cy * dpr, y.L.g, 0], i * 4); NS[i] = y.L.sag * dpr
       })
       gl!.uniform1i(U.uNN, 1 + near.length)
-      gl!.uniform4fv(U['uNR[0]'], NR); gl!.uniform4fv(U['uNJ[0]'], NJ); gl!.uniform4fv(U['uNQ[0]'], NQ); gl!.uniform4fv(U['uNG[0]'], NG)
+      gl!.uniform4fv(U['uNR[0]'], NR); gl!.uniform4fv(U['uNJ[0]'], NJ); gl!.uniform4fv(U['uNQ[0]'], NQ); gl!.uniform4fv(U['uNG[0]'], NG); gl!.uniform1fv(U['uSag[0]'], NS)
       const cov = el.querySelector<HTMLElement>('.cover[data-gl="1"]')   // Cover direkt unter diesem Glas: dort kaum Brechung
       if (cov && cov.closest('.glass') === el) {
         const q = cov.getBoundingClientRect()
