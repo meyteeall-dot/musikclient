@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Icon } from './Kit'
 import { keepPreview, preview, stopPreview } from '../spotify/player'
 
 let reset: (() => void) | null = null   // nur eine Hörprobe zugleich: die vorige Taste zurücksetzen
@@ -16,6 +17,6 @@ export function Preview({ uri, onError }: { uri: string; onError: (m: string) =>
     } catch (e) { setOn(null); setKept(false); onError((e as Error).message) }
   }
   return <span className="actions">{SPOTS.map((_, i) => <button key={i} className={'pill glass mini' + (on === i ? ' hot' : '')} aria-pressed={on === i} onClick={() => click(i)}>
-    {on === i ? (kept ? '■ Stopp, zurück zur Musik' : '■ Stopp') : `▶ Probe ${i + 1}`}</button>)}
+    <Icon n={on === i ? 'stop' : 'play'} />{on === i ? (kept ? 'Stopp, zurück zur Musik' : 'Stopp') : `Probe ${i + 1}`}</button>)}
     {on !== null && !kept && <button className="pill glass mini" onClick={() => { keepPreview(() => { setOn(null); setKept(false); reset = null }); setKept(true) }}>Weiterlaufen</button>}</span>
 }

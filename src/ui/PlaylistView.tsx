@@ -4,8 +4,9 @@ import { getExcluded, getNoLearn, setExcluded, setNoLearn } from '../features/su
 import { findOutliers, saveDescription, writeDescription, type Outlier } from '../features/tools'
 import { addToPlaylist } from '../spotify/api'
 import { play } from '../spotify/player'
-import { CoverRow } from './Cover'
+import { Cover } from './Cover'
 import { Fits } from './Fits'
+import { Back, count } from './Kit'
 import { SongSuggest } from './Search'
 
 /** Inhalt einer Playlist in Spotify-Reihenfolge, aus der lokalen Datenbank (sofort, auch offline). */
@@ -32,14 +33,18 @@ export function PlaylistView({ p, profile, onBack, onError, onChanged }: { p: Pl
   if (sorting) return <SongSuggest song={sorting} back="Zurück zur Playlist" onBack={() => setSorting(null)} onError={onError} onAdded={onChanged} />
 
   return <div className="panels">
-    <CoverRow image={p.image} title={p.name} sub={`${p.total} Songs · ${p.ownedByMe ? 'eigene' : p.owner}`}
-      extra={profile && <small className="prof">{[profile.genres.join(', '), profile.era, profile.mood].filter(Boolean).join(' · ')}</small>} />
-    {profile?.summary && <p className="cap">{profile.summary}</p>}
-    {own && <div className="actions center">
+    <Back label="Playlists" onClick={onBack} />
+    <section className="panel glass hero">
+      <Cover url={p.image} />
+      <div className="meta"><h1>{p.name}</h1><small>{count(p.total, 'Song')}{p.ownedByMe ? '' : ` · ${p.owner}`}</small>
+        {profile && <small className="prof">{[profile.genres.join(', '), profile.era, profile.mood].filter(Boolean).join(' · ')}</small>}</div>
+      {profile?.summary && <p>{profile.summary}</p>}
+    </section>
+    {own && <div className="actions grid">
       <button className={'pill glass' + (ignored ? ' hot' : '')} aria-pressed={ignored} onClick={toggle}>
-        {ignored ? '✓ Wird nicht vorgeschlagen' : 'Nicht vorschlagen'}</button>
+        {ignored ? 'Wird nicht vorgeschlagen' : 'Nicht vorschlagen'}</button>
       <button className={'pill glass' + (noLearn ? ' hot' : '')} aria-pressed={noLearn} onClick={toggleLearn}>
-        {noLearn ? '✓ Kein Vorbild' : 'Nicht als Vorbild nutzen'}</button>
+        {noLearn ? 'Kein Vorbild' : 'Nicht als Vorbild nutzen'}</button>
       {!!tracks?.length && <button className="pill glass" disabled={outliers === 'busy'} onClick={scan}>{outliers === 'busy' ? 'Prüfe …' : 'Fremdkörper finden'}</button>}
       {p.ownedByMe && <button className="pill glass" disabled={desc === 'busy'} onClick={write}>{desc === 'busy' ? 'Schreibe …' : 'Beschreibung schreiben'}</button>}
     </div>}
@@ -74,6 +79,5 @@ export function PlaylistView({ p, profile, onBack, onError, onChanged }: { p: Pl
       </ol>
     </section>}
     {missing > 0 && !p.tracksBlocked && <p className="cap">{missing === 1 ? 'Ein Eintrag wird' : `${missing} Einträge werden`} nicht angezeigt (lokale Dateien oder Podcast-Folgen).</p>}
-    <div className="actions center"><button className="pill glass" onClick={onBack}>Zurück</button></div>
   </div>
 }

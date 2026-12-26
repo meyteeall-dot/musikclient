@@ -14,6 +14,7 @@ import { buildMix, createMix, type Mix } from '../features/mix'
 import { findDuplicates, type Dupe } from '../features/tools'
 import type { SearchHit } from '../spotify/api'
 import { CoverRow } from './Cover'
+import { Icon, Info, Seg } from './Kit'
 import { SongSuggest } from './Search'
 
 /** Werkzeuge, die Spotify nicht hat. */
@@ -21,13 +22,9 @@ export function Tools({ onError, onAdded }: { onError: (m: string) => void; onAd
   const [song, setSong] = useState<SearchHit | null>(null)
   if (song) return <SongSuggest song={song} back="Zurück zur Inbox" onError={onError}
     onBack={() => setSong(null)} onAdded={() => { doneInbox(song.id); inboxCache = inboxCache?.filter(x => x.id !== song.id) ?? null; onAdded() }} />
-  return <div className="panels">
-    <InboxPanel onError={onError} onPick={setSong} />
-    <ChatPanel onError={onError} />
-    <MixPanel onError={onError} />
-    <AccuracyPanel onError={onError} />
-    <WeightsPanel onError={onError} />
-    <DupesPanel />
+  return <div className="panels cols">
+    <div className="panels"><InboxPanel onError={onError} onPick={setSong} /><ChatPanel onError={onError} /><MixPanel onError={onError} /></div>
+    <div className="panels"><AccuracyPanel onError={onError} /><WeightsPanel onError={onError} /><DupesPanel /></div>
   </div>
 }
 
@@ -106,7 +103,7 @@ function AccuracyPanel({ onError }: { onError: (m: string) => void }) {
   const secs = prog ? Math.floor((Date.now() - prog.t0) / 1000) : 0
   return <section className="panel glass">
     <h2>Trefferquote</h2>
-    <p className="cap left">Die App nimmt zufällige Songs aus deinen Playlists, tut so, als wären sie neu, und prüft, ob sie die richtige Playlist vorschlägt. Liegt sie daneben, merkt sie sich das und macht den Fehler künftig nicht mehr. Kostet nur KI-Anfragen (≈ 2 pro Song), keine bei Spotify.</p>
+    <Info lead="Wie oft schlägt die App die richtige Playlist vor?">Sie nimmt zufällige Songs aus deinen Playlists und tut so, als wären sie neu. Liegt sie daneben, merkt sie sich das und macht den Fehler künftig nicht mehr. Kostet nur KI-Anfragen (≈ 2 pro Song), keine bei Spotify.</Info>
     {show && show.n > 0 && <div className="stats">
       <div><b>{pct(show.top1, show.n)}</b><small>auf Platz 1</small></div>
       <div><b>{pct(show.top3, show.n)}</b><small>unter den Top 3</small></div>
@@ -128,19 +125,13 @@ function AccuracyPanel({ onError }: { onError: (m: string) => void }) {
         {ai && <small>{ai.text} … {Math.floor((Date.now() - ai.at) / 1000)} s</small>}</li>}
     </ul>}
     {wait > 0 && <p className="cap left">KI am Limit – nächster Versuch in {Math.ceil((wait - Date.now()) / 60_000)} Min.</p>}
-    {!localOnly && <p className="cap left">KI: {aiHealth().map(h => `${h.name} ${h.until ? `gesperrt bis ${new Date(h.until).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : h.error ? 'zuletzt Fehler' : 'bereit'}`).join(' · ')}</p>}
+    {!localOnly && !!aiHealth().length && <p className="cap left">KI: {aiHealth().map(h => `${h.name} ${h.until ? `gesperrt bis ${new Date(h.until).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : h.error ? 'zuletzt Fehler' : 'bereit'}`).join(' · ')}</p>}
     {busy && <p className="cap left">Pro Song etwa 10–30 Sekunden. Seite offen lassen – im Hintergrund pausiert der Browser.</p>}
     {err && !busy && <p className="cap left err">Messung abgebrochen: {err}</p>}
-    <div className="actions">
-      <button className={'pill glass' + (!localOnly ? ' hot' : '')} disabled={busy} onClick={() => setLocalOnly(false)}>Mit KI</button>
-      <button className={'pill glass' + (localOnly ? ' hot' : '')} disabled={busy} onClick={() => setLocalOnly(true)}>Nur Punkte</button>
-    </div>
+    <Seg label="Prüfen mit" options={[[false, 'Mit KI'], [true, 'Nur Punkte']]} value={localOnly} disabled={busy} onChange={setLocalOnly} />
     {tune && <p className="cap left">{tune}</p>}
     {localOnly && <p className="cap left">Nur Punkte: ohne KI, kostenlos, ohne Limits – prüft in Sekunden viele Songs. Ideal für „Was zählt wie viel“. Endlos geht einmal durch die ganze Sammlung.</p>}
-    <div className="actions">
-      {[10, 20].map(x => <button key={x} className={'pill glass' + (!endless && n === x ? ' hot' : '')} disabled={busy} onClick={() => { setN(x); setEndless(false) }}>{x} Songs</button>)}
-      <button className={'pill glass' + (endless ? ' hot' : '')} disabled={busy} onClick={() => setEndless(true)}>∞ Endlos</button>
-    </div>
+    <Seg label="Anzahl" options={[[10, '10 Songs'], [20, '20 Songs'], [0, <><Icon n="loop" />Endlos</>]]} value={endless ? 0 : n} disabled={busy} onChange={x => { if (x) setN(x); setEndless(!x) }} />
     <div className="actions">
       {busy ? <button className="pill glass hot" onClick={() => { stop.current = true }}>{stop.current ? 'Stoppe nach diesem Song …' : 'Stopp'}</button>
         : <button className="pill glass hot" onClick={run}>{endless ? 'Endlos starten' : res ? 'Erneut messen' : 'Jetzt messen'}</button>}
@@ -156,7 +147,7 @@ function DupesPanel() {
     {list && !list.length && <p className="cap left">Keine doppelten Songs gefunden.</p>}
     {list && !!list.length && <ul className="dupes">{list.map((x, i) => <li key={i}>
       <b>{x.name}</b><small>{x.count}× in „{x.playlist.name}“{x.versions ? ' · verschiedene Versionen' : ''}</small></li>)}</ul>}
-    <div className="actions"><button className="pill glass" onClick={() => findDuplicates().then(setList)}>{list ? 'Erneut suchen' : 'Suchen'}</button></div>
+    <div className="actions"><button className="pill glass hot" onClick={() => findDuplicates().then(setList)}>{list ? 'Erneut suchen' : 'Suchen'}</button></div>
   </section>
 }
 
@@ -175,7 +166,7 @@ function InboxPanel({ onError, onPick }: { onError: (m: string) => void; onPick:
     {list && !list.length && <p className="cap left">Alles einsortiert.</p>}
     {list && !!list.length && <ul className="list">{list.map(h => <li key={h.id} className="inbox-item">
       <CoverRow image={h.image} title={h.name} sub={h.artists.join(', ')} onClick={() => onPick(h)} />
-      <button className="never" aria-label="Überspringen" title="Überspringen" onClick={() => skip(h)}>✕</button>
+      <button className="never" aria-label="Überspringen" title="Überspringen" onClick={() => skip(h)}><Icon n="x" /></button>
     </li>)}</ul>}
     <div className="actions"><button className="pill glass hot" disabled={busy} onClick={load}>{busy ? 'Lade …' : list ? 'Neu laden' : 'Inbox laden'}</button></div>
   </section>
@@ -206,7 +197,7 @@ function ChatPanel({ onError }: { onError: (m: string) => void }) {
   const list = Object.entries(notes)
   return <section className="panel glass">
     <h2>Jarvis</h2>
-    <p className="cap left">Erzählen Sie mir, was Sie sich bei Ihren Playlists denken – ich merke es mir als Notiz, und die Sortier-KI hält sich daran. Ich schlage auch vor, wie man etwas umsetzt, oder schreibe Ihnen die Regel, wie eine Playlist auszusehen hat.</p>
+    <Info lead="Erzählen Sie mir, was Sie sich bei Ihren Playlists denken.">Ich merke es mir als Notiz, und die Sortier-KI hält sich daran. Ich schlage auch vor, wie man etwas umsetzt, oder schreibe Ihnen die Regel, wie eine Playlist auszusehen hat.</Info>
     {!!msgs.length && <div className="chat">{msgs.slice(-30).map((m, i) => <div key={i} className={'bubble ' + (m.role === 'user' ? 'me' : 'j')}>
       {m.text}{m.saved?.map(s => <small key={s} className="saved">✓ {s}</small>)}
     </div>)}{busy && <div className="bubble j">…</div>}</div>}
@@ -214,12 +205,12 @@ function ChatPanel({ onError }: { onError: (m: string) => void }) {
       onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send() } }} />
     <div className="actions">
       <button className="pill glass hot" disabled={!text.trim() || busy} onClick={send}>{busy ? 'Jarvis denkt …' : 'Senden'}</button>
-      {!!msgs.length && <button className="pill glass mini" disabled={busy} onClick={() => { clearChat(); setMsgs([]) }}>Verlauf löschen</button>}
+      {!!msgs.length && <button className="pill glass danger" disabled={busy} onClick={() => { clearChat(); setMsgs([]) }}>Verlauf löschen</button>}
     </div>
-    {!!missing.length && <p className="cap left">Aus Ihrem Leitfaden keiner Playlist zuordnen konnte ich: {missing.join(', ')}. Heißen die bei Spotify anders, sagen Sie es mir hier.</p>}
+    {!!missing.length && <Info lead={`${missing.length} Namen aus Ihrem Leitfaden konnte ich nicht zuordnen.`}>{missing.join(', ')}. Heißen die bei Spotify anders, sagen Sie es mir hier.</Info>}
     {!!list.length && <details className="misses"><summary>Gemerkte Notizen ({list.length})</summary>
       <ul>{list.map(([id, t]) => <li key={id}><b>{names.get(id) ?? '?'}</b><small>{t}</small>
-        <button className="pill glass mini" onClick={() => del(id)}>Löschen</button></li>)}</ul>
+        <button className="pill glass mini danger" onClick={() => del(id)}>Löschen</button></li>)}</ul>
     </details>}
   </section>
 }
@@ -237,9 +228,7 @@ function MixPanel({ onError }: { onError: (m: string) => void }) {
     <p className="cap left">Ein paar Worte, z. B. „ruhig, Nacht, 2010er“ – die KI stellt aus deinen eigenen Songs eine Playlist in guter Reihenfolge zusammen.</p>
     <input className="field" value={words} onChange={e => setWords(e.target.value)} placeholder="Stimmung, Anlass, Genre …" enterKeyHint="go"
       onKeyDown={e => e.key === 'Enter' && words.trim() && build()} />
-    <div className="actions">
-      {[20, 30, 50].map(n => <button key={n} className={'pill glass' + (count === n ? ' hot' : '')} onClick={() => setCount(n)}>{n} Songs</button>)}
-    </div>
+    <Seg label="Anzahl" options={[[20, '20 Songs'], [30, '30 Songs'], [50, '50 Songs']]} value={count} onChange={setCount} />
     <div className="actions"><button className="pill glass hot" disabled={!words.trim() || !!busy} onClick={build}>
       {busy === 'build' ? 'Stelle zusammen …' : mix ? 'Neu zusammenstellen' : 'Zusammenstellen'}</button></div>
     {mix && <>
@@ -248,7 +237,7 @@ function MixPanel({ onError }: { onError: (m: string) => void }) {
       {mix.criteria && <p className="cap left">Verstanden als: {mix.criteria} · {mix.tracks.length} Songs</p>}
       <ol className="mix">{mix.tracks.map((t, i) => <li key={t.id}><span className="nr">{i + 1}</span>{t.artists[0]} – {t.name}</li>)}</ol>
       <div className="actions">
-        {url ? <a className="pill glass hot" href={url} target="_blank" rel="noreferrer">In Spotify öffnen ↗</a>
+        {url ? <a className="pill glass hot" href={url} target="_blank" rel="noreferrer">In Spotify öffnen<Icon n="out" /></a>
           : <button className="pill glass hot" disabled={!!busy} onClick={create}>{busy === 'create' ? 'Lege an …' : 'In Spotify anlegen'}</button>}
       </div>
     </>}
@@ -291,7 +280,7 @@ function WeightsPanel({ onError }: { onError: (m: string) => void }) {
   const tuned = Object.keys(cur.w).length > 0 || cur.s.k !== DEFAULT_SOUND.k || Object.keys(cur.s.w).length > 0 || !!cur.s.size || Object.keys(cur.b).length > 0
   return <section className="panel glass">
     <h2>Feinabstimmung</h2>
-    <p className="cap left">Die App stellt erst den Klangvergleich fein ein (wie viele ähnliche Songs abstimmen, wie stark Energie, Sprechgesang, Tempo … zählen), dann die Gewichte der Fakten – gelernt an der einen Hälfte deiner Songs, geprüft an der anderen. Dazu: welche Playlists am häufigsten verwechselt werden. Ohne KI, kostenlos, ein paar Minuten.</p>
+    <Info lead="Lernt aus deiner Sammlung, welche Fakten beim Sortieren zählen.">Die App stellt erst den Klangvergleich fein ein (wie viele ähnliche Songs abstimmen, wie stark Energie, Sprechgesang, Tempo … zählen), dann die Gewichte der Fakten – gelernt an der einen Hälfte deiner Songs, geprüft an der anderen. Dazu: welche Playlists am häufigsten verwechselt werden. Ohne KI, kostenlos, ein paar Minuten.</Info>
     {auto && <p className="cap left">Selbstständig: läuft einmal am Tag beim Abgleich und nach jedem Endlos-Test. Zuletzt {new Date(auto.at).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}: {Math.round(auto.before * 100)} % → {Math.round(auto.after * 100)} % · {auto.saved ? 'übernommen' : 'nichts geändert'}</p>}
     {busy && <p className="cap left">{busy}</p>}
     {res && <>

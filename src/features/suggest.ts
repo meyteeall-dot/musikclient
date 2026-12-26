@@ -1,5 +1,6 @@
 /* Playlist-Vorschläge für einen Song: lokale Punkte (Künstler schon drin, Epoche, frühere Entscheidungen),
    dann eine KI-Anfrage, die aus den Kandidaten die 3 besten wählt und begründet. Ohne KI: die 3 mit den meisten Punkten. */
+import { ask } from '../ui/Kit'
 import { completeJson, hasAi, status, type AiRequest } from '../ai'
 import { db, kv, type Choice, type Playlist, type Profile, type Track } from '../data/db'
 import { addToPlaylist, removeFromPlaylist } from '../spotify/api'
@@ -286,7 +287,7 @@ export async function choose(song: Track, playlist: Playlist, suggested: string[
   const d = await db
   const have = (await d.get('tracks', playlist.id))?.tracks ?? []
   const dupe = have.find(t => t.id !== song.id && norm(t) === norm(song))   // andere Version desselben Songs schon drin
-  if (dupe && !confirm(`Eine andere Version („${dupe.name}“) liegt schon in „${playlist.name}“. Trotzdem hinzufügen?`)) throw new Error('Nicht hinzugefügt.')
+  if (dupe && await ask(`Eine andere Version („${dupe.name}“) liegt schon in „${playlist.name}“. Trotzdem hinzufügen?`, { ok: 'Hinzufügen' }) === null) throw new Error('Nicht hinzugefügt.')
   await addToPlaylist(playlist.id, song.uri)
   if (from) await removeFromPlaylist(from.id, song.uri)
   const id = await d.add('choices', { trackId: song.id, artistIds: song.artistIds, playlistId: playlist.id, suggested, at: Date.now() })

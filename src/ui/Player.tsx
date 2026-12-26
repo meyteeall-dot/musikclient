@@ -20,7 +20,7 @@ export function Player({ onError }: { onError: (m: string) => void }) {
 
   const pos = s ? Math.min(s.track.durationMs, s.progressMs + (s.playing ? Date.now() - s.at : 0)) : 0
 
-  return <div className="panels">
+  return <div className="panels cols">
     <section className="panel glass player">
       <Cover url={s?.track.image} />
       <div className="np">
@@ -32,7 +32,7 @@ export function Player({ onError }: { onError: (m: string) => void }) {
       <div className="ctrl">
         <button className="iconbtn glass" aria-label="Zurück" onClick={() => run(P.previous)}>
           <svg viewBox="0 0 24 24"><path d="M18 6v12L9 12zM6 6v12" /></svg></button>
-        <button className="iconbtn glass big" aria-label={s?.playing ? 'Pause' : 'Abspielen'} onClick={() => run(s?.playing ? P.pause : P.resume)}>
+        <button className="iconbtn glass big hot" aria-label={s?.playing ? 'Pause' : 'Abspielen'} onClick={() => run(s?.playing ? P.pause : P.resume)}>
           <svg viewBox="0 0 24 24">{s?.playing ? <path d="M8 5v14M16 5v14" /> : <path d="M7 5v14l12-7z" />}</svg></button>
         <button className="iconbtn glass" aria-label="Weiter" onClick={() => run(P.next)}>
           <svg viewBox="0 0 24 24"><path d="M6 6v12l9-6zM18 6v12" /></svg></button>

@@ -22,6 +22,12 @@ if (!(await kv.get('aiMigr1'))) {
 if (Date.now() - ((await kv.get<number>('modelsAt')) ?? 0) > 86_400_000) refreshModels().catch(() => {})
 seedGuide().catch(e => console.warn('Leitfaden:', e))   // Sortier-Leitfaden des Nutzers als Notizen je Playlist
 applyTheme((await kv.get<ThemeId>('theme')) ?? 'color')
+// Einmalig: Milchglas ist jetzt Standard; wer es nie verstellt hatte, bekommt den neuen Wert
+if (!(await kv.get('glassMigr1'))) {
+  const g = await kv.get<GlassValues>('glass')
+  if (g && !g.frost) await kv.set('glass', { ...g, frost: GLASS_DEFAULTS.frost })
+  await kv.set('glassMigr1', true)
+}
 applyGlass({ ...GLASS_DEFAULTS, ...(await kv.get<GlassValues>('glass')) })
 initGlass(document.getElementById('gl') as HTMLCanvasElement)
 createRoot(document.getElementById('root')!).render(<App />)

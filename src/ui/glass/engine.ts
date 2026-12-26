@@ -1,8 +1,8 @@
-/* Liquid Glass aus Druckpunkt, ohne Druckpunkt-Spielereien (Glasfäden, Verschmelzen, Klänge).
+/* Liquid Glass aus Druckpunkt, ohne Druckpunkt-Spielereien (Glasfäden, Klänge).
    1) Farbwelt-Hintergrund per Shader in eine Textur, 2) auf den Schirm, 3) jedes .glass/.ind als Linse,
    die den Hintergrund physikalisch bricht. Linsen werden jedes Bild neu im DOM gesucht, damit React frei rendern kann.
    Ohne WebGL2 bleibt das CSS-Glas (Blur) aus theme.css. */
-import { GL_BG_FS, GL_COVER_FS, GL_FULL_VS, GL_LENS_FS, GL_LENS_VS } from './shaders'
+import { GL_BG_FS, GL_COVER_FS, GL_FULL_VS, GL_LENS_FS, GL_LENS_VS, GL_SHADOW_FS } from './shaders'
 
 export const THEMES = {
   color:     { name: 'Farbe',           bg: 0, glow: [1, .55, .22], sw: 'linear-gradient(135deg,#1a6bff,#9b46ff 55%,#ff8a3d)' },
@@ -18,7 +18,7 @@ export type ThemeId = keyof typeof THEMES
 
 export const GLASS_SLIDERS = [
   { k: 'refr',  name: 'Lichtbrechung', def: 50, map: (v: number) => v / 50 },
-  { k: 'frost', name: 'Milchglas',     def: 0,  map: (v: number) => v / 100 },
+  { k: 'frost', name: 'Milchglas',     def: 25, map: (v: number) => v / 100 },
   { k: 'disp',  name: 'Regenbogen',    def: 50, map: (v: number) => v / 50 },
   { k: 'gloss', name: 'Glanz',         def: 50, map: (v: number) => v / 50 },
   { k: 'tint',  name: 'Färbung',       def: 0,  map: (v: number) => v / 100 },
@@ -64,7 +64,9 @@ const radii = new WeakMap<Element, number>()   // getComputedStyle pro Bild und 
 const radiusOf = (el: Element) => { let r = radii.get(el); if (r == null) radii.set(el, r = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0); return r }
 
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches
-const FIXED = '[data-fixed], .gs-track'   // verformbar, aber wandert nicht mit dem Finger
+const FIXED = '[data-fixed], .gs-track, .seg'   // verformbar, aber wandert nicht mit dem Finger
+const BAR = '.top, .dock > *'             // Leisten über dem Inhalt: brechen, was darunter durchgleitet
+const SQ = 1.6                            // Superellipsen-Ecke braucht mehr Radius, um gleich rund zu wirken
 const BIG = '[data-big]'                  // große Flächen: Spur hinter dem Finger statt Dehnen
 
 interface Lens {
@@ -72,15 +74,23 @@ interface Lens {
   dx: number; dy: number; vx: number; vy: number; s: number; sv: number; ax: number; ay: number
   grab: number | null; pend: { id: number; at: number } | null; p0x: number; p0y: number; px: number; py: number; pt: number; fvx: number; fvy: number
   cdx: number; cdy: number; g: number; seen: number
+  par: HTMLElement | null; lv: number; thick: number   // umgebendes Glas, Ebene (0 = direkt auf dem Hintergrund), Glasstärke
+  tap: number; out: number; from: DOMRect | null; t0: number; pcx: number; v: number   // Welle seit, Ausblenden, Herausfließen aus der angetippten Zeile, Tempo der Tab-Linse
 }
 const lenses = new WeakMap<HTMLElement, Lens>()
 function lensOf(el: HTMLElement): Lens {
   let L = lenses.get(el)
-  if (!L) lenses.set(el, L = {
+  if (!L) {
+    const par = el.parentElement?.closest<HTMLElement>('.glass') ?? null
+    lenses.set(el, L = {
+    par, lv: par ? lensOf(par).lv + 1 : el.matches('dialog') ? 2 : el.matches(BAR) ? 1 : 0,
+    thick: el.matches('.pill, .iconbtn, .seg-b, .ind') ? .75 : el.matches('.row, .seg, .gs-track') ? 1 : 1.35,
+    tap: 0, out: 0, from: null, t0: 0, pcx: 0, v: 0,
     el, r: null, fixed: el.matches(FIXED), big: el.matches(BIG), follow: !el.matches(`${BIG}, .ind, .gs-track`), a: 0,
     dx: 0, dy: 0, vx: 0, vy: 0, s: 0, sv: 0, ax: 0, ay: 0, grab: null, p0x: 0, p0y: 0, px: 0, py: 0, pt: 0, fvx: 0, fvy: 0,
     cdx: 0, cdy: 0, g: 0, seen: -1, pend: null,
-  })
+    })
+  }
   return L
 }
 
@@ -118,10 +128,11 @@ export function initGlass(cv: HTMLCanvasElement) {
     return { p, u: Object.fromEntries(names.map(n => [n, gl.getUniformLocation(p, n)])) }
   }
   const pBg = prog(GL_FULL_VS, GL_BG_FS, ['uRes', 'uPar', 'uT', 'uHot', 'uTA', 'uTB', 'uTF', 'uGlow'])
-  const pLens = prog(GL_LENS_VS, GL_LENS_FS, ['uRes', 'uR', 'uP', 'uDpr', 'uBg', 'uW', 'uM', 'uNR[0]', 'uNJ[0]', 'uNQ[0]', 'uNG[0]', 'uNN', 'uK', 'uSelf', 'uNB', 'uGlowC', 'uLight', 'uClip', 'uGlass', 'uTint', 'uCov', 'uCovR'])
+  const pLens = prog(GL_LENS_VS, GL_LENS_FS, ['uRes', 'uR', 'uP', 'uDpr', 'uBg', 'uW', 'uM', 'uNR[0]', 'uNJ[0]', 'uNQ[0]', 'uNG[0]', 'uNN', 'uK', 'uSelf', 'uNB', 'uGlowC', 'uLight', 'uClip', 'uGlass', 'uTint', 'uCov', 'uCovR', 'uLp', 'uMat', 'uTC'])
   const pCov = prog(GL_LENS_VS, GL_COVER_FS, ['uRes', 'uR', 'uM', 'uRad', 'uClip', 'uDpr', 'uImg', 'uScale', 'uA'])
-  if (!pBg || !pLens || !pCov) return
-  const U = pLens.u, UB = pBg.u, UC = pCov.u
+  const pSh = prog(GL_LENS_VS, GL_SHADOW_FS, ['uRes', 'uR', 'uM', 'uRad', 'uDpr', 'uBlur', 'uA', 'uOff', 'uClip', 'uBg'])
+  if (!pBg || !pLens || !pCov || !pSh) return
+  const U = pLens.u, UB = pBg.u, UC = pCov.u, US = pSh.u
 
   // Cover-Texturen je Bild-URL. Klappt das Laden nicht (CORS), bleibt das normale <img> sichtbar.
   // shortcut: Texturen werden nie freigegeben; erst bei sehr vielen verschiedenen Covers (lange Suchsitzungen) aufräumen.
@@ -150,20 +161,26 @@ export function initGlass(cv: HTMLCanvasElement) {
     return e
   }
 
-  const tex = gl.createTexture(), fb = gl.createFramebuffer()
-  gl.bindTexture(gl.TEXTURE_2D, tex)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+  // Zwei Bilder im Wechsel: jede Glas-Ebene bricht das Bild mit allen Ebenen darunter (Knopf auf Karte, Leiste über Liste)
+  const buf = [0, 1].map(() => {
+    const tex = gl.createTexture(), fb = gl.createFramebuffer()
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    return { tex, fb }
+  })
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
 
   const grabs = new Map<number, Lens>()
+  let tapped: { r: DOMRect; at: number } | null = null   // zuletzt berührte Zeile: neue Karten fließen aus ihr heraus
   document.addEventListener('pointerdown', e => {
     if ((e.target as Element).closest?.('button, a, select, label, [role=tab]')) buzz(7)   // Tippen auf Bedienelemente fühlt sich an wie ein Klick
     const el = (e.target as Element).closest?.('.glass') as HTMLElement | null
     if (!el) return
     const L = lensOf(el), r = el.getBoundingClientRect()
+    if (el.matches('.row')) tapped = { r, at: performance.now() }
     L.ax = e.clientX - (r.left + r.width / 2); L.ay = e.clientY - (r.top + r.height / 2)
     L.p0x = L.px = e.clientX; L.p0y = L.py = e.clientY; L.pt = e.timeStamp; L.fvx = L.fvy = 0
     // Noch nicht festhalten: erst wenn der Finger kurz ruht. Wer sofort wischt, scrollt nur – das Glas bleibt ruhig
@@ -183,6 +200,7 @@ export function initGlass(cv: HTMLCanvasElement) {
     const L = grabs.get(e.pointerId)
     if (!L) return
     grabs.delete(e.pointerId)
+    if (L.pend && e.type === 'pointerup') { L.tap = performance.now(); if (tapped) tapped.at = L.tap }
     if (L.pend && e.type === 'pointerup' && !RM) L.sv += L.fixed || L.big ? 7 : 14   // kurzer Tipp: deutliches Nachwabbeln, feste Flächen weniger
     L.pend = null; L.grab = null
   }
@@ -192,15 +210,18 @@ export function initGlass(cv: HTMLCanvasElement) {
   let tB = T.bg, tA = tB, tF = 1, lightV = T.light; const glow = T.glow.slice()
   const NR = new Float32Array(32), NJ = new Float32Array(32), NQ = new Float32Array(32), NG = new Float32Array(32)
 
+  let cap = 2, slow = 0   // zu langsames Gerät: Auflösung des Glases stufenweise senken statt ruckeln
   function size() {
-    dpr = Math.min(devicePixelRatio || 1, 2)
+    const nd = Math.min(devicePixelRatio || 1, cap)
     const cw = cv.clientWidth, ch = cv.clientHeight
-    if (cw === w && ch === h) return
-    w = cw; h = ch; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr)
-    gl!.bindTexture(gl!.TEXTURE_2D, tex)
-    gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, cv.width, cv.height, 0, gl!.RGBA, gl!.UNSIGNED_BYTE, null)
-    gl!.bindFramebuffer(gl!.FRAMEBUFFER, fb)
-    gl!.framebufferTexture2D(gl!.FRAMEBUFFER, gl!.COLOR_ATTACHMENT0, gl!.TEXTURE_2D, tex, 0)
+    if (cw === w && ch === h && nd === dpr) return
+    w = cw; h = ch; dpr = nd; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr)
+    for (const x of buf) {
+      gl!.bindTexture(gl!.TEXTURE_2D, x.tex)
+      gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, cv.width, cv.height, 0, gl!.RGBA, gl!.UNSIGNED_BYTE, null)
+      gl!.bindFramebuffer(gl!.FRAMEBUFFER, x.fb)
+      gl!.framebufferTexture2D(gl!.FRAMEBUFFER, gl!.COLOR_ATTACHMENT0, gl!.TEXTURE_2D, x.tex, 0)
+    }
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, null)
   }
   function radius(L: Lens, bw2: number, bh2: number) {
@@ -242,7 +263,15 @@ export function initGlass(cv: HTMLCanvasElement) {
     }
   }
 
+  const RED = [1, .3, .27]
+  type Item = { el: HTMLElement; L: Lens; hw: number; hh: number; cx: number; cy: number; rad: number; bev: number; S: number; ext: number; a: number; clip: DOMRect | null; thin: boolean }
+  const NONE = [-1e5, -1e5, 1e5, 1e5]
+  const clipOf = (c: DOMRect | null) => c ? [c.left * dpr, c.top * dpr, c.right * dpr, c.bottom * dpr] : NONE
+
   function draw(now: number) {
+    const ms = now - last
+    if (ms < 200) slow = slow * .97 + ms * .03
+    if (slow > 26 && cap > 1.25 && frame > 120) { cap = cap > 1.5 ? 1.5 : 1.25; slow = 16 }
     size(); frame++
     const dt = RM ? 1 : Math.min(.033, Math.max(.001, (now - last) / 1000 || .016)); last = now
     gx += (PX.x - gx) * .05; gy += (PX.y - gy) * .05
@@ -252,90 +281,152 @@ export function initGlass(cv: HTMLCanvasElement) {
     lightV += (T.light - lightV) * (RM ? 1 : .08)
 
     gl!.disable(gl!.BLEND)
-    gl!.bindFramebuffer(gl!.FRAMEBUFFER, fb); gl!.viewport(0, 0, cv.width, cv.height)
+    gl!.bindFramebuffer(gl!.FRAMEBUFFER, buf[0].fb); gl!.viewport(0, 0, cv.width, cv.height)
     gl!.useProgram(pBg!.p)
     gl!.uniform2f(UB.uRes, cv.width, cv.height); gl!.uniform2f(UB.uPar, gx, gy)
     gl!.uniform1f(UB.uT, RM ? 0 : now / 1000); gl!.uniform1f(UB.uHot, 0); gl!.uniform1i(UB.uTA, tA); gl!.uniform1i(UB.uTB, tB)
     gl!.uniform1f(UB.uTF, tF * tF * (3 - 2 * tF)); gl!.uniform3f(UB.uGlow, glow[0], glow[1], glow[2])
     gl!.drawArrays(gl!.TRIANGLES, 0, 3)
 
-    // Cover ins Hintergrundbild: liegen damit unter dem Glas und werden von den Linsen mitgebrochen
-    gl!.enable(gl!.BLEND)
-    gl!.useProgram(pCov!.p)
-    gl!.uniform2f(UC.uRes, cv.width, cv.height); gl!.uniform1f(UC.uM, 0); gl!.uniform1f(UC.uDpr, dpr); gl!.uniform1i(UC.uImg, 0)
-    gl!.activeTexture(gl!.TEXTURE0)
-    const coverClip = new Map<Element, DOMRect>()
+    const clips = new Map<Element, DOMRect>()
+    const clipFor = (el: Element) => {   // Scrollbereich: außerhalb kein Glas, am Rand weicher Verlauf
+      const sc = el.parentElement?.closest('.scroll'); if (!sc) return null
+      let c = clips.get(sc); if (!c) { c = sc.getBoundingClientRect(); clips.set(sc, c) }
+      return c
+    }
+    const dlg = document.querySelector('dialog[open]')
+
+    // 1) alle sichtbaren Gläser einsammeln und ihre Federn rechnen, nach Ebenen sortiert
+    const levels: Item[][] = []
+    for (const el of document.querySelectorAll<HTMLElement>('.glass, .ind')) {
+      if (hidden(el)) continue
+      let r = el.getBoundingClientRect()
+      if (r.width < 2 || r.height < 2 || r.bottom < -40 || r.top > h + 40 || r.right < -40 || r.left > w + 40) continue
+      const L = lensOf(el), pl = L.par && lensOf(L.par), clip = clipFor(el)
+      if (L.seen !== frame - 1) {   // neu sichtbar: weich einblenden
+        L.a = 0; L.out = 0; L.pcx = r.left + r.width / 2; L.v = 0
+        L.from = !RM && !L.lv && clip && tapped && performance.now() - tapped.at < 450 ? tapped.r : null; L.t0 = now
+      }
+      L.seen = frame
+      L.a = RM ? 1 : Math.min(1, L.a + dt / .38)
+      L.out = el.dataset.out != null ? Math.min(1, L.out + dt / .28) : 0
+      if (L.from) {   // Karte fließt aus der angetippten Zeile an ihren Platz
+        const t = Math.min(1, (now - L.t0) / 420), e = 1 - Math.pow(1 - t, 3), f = L.from, m = (a: number, b: number) => a + (b - a) * e
+        r = new DOMRect(m(f.left, r.left), m(f.top, r.top), m(f.width, r.width), m(f.height, r.height))
+        if (t >= 1) L.from = null
+      }
+      let hw = r.width / 2, hh = r.height / 2; const cx = r.left + hw, cy = r.top + hh
+      if (el.className === 'ind') {   // Tab-Linse zieht sich beim Wechseln wie ein Tropfen in die Länge
+        L.v += ((cx - L.pcx) / dt - L.v) * .4; L.pcx = cx
+        const st = RM ? 0 : Math.min(26, Math.abs(L.v) * .03); hw += st; hh -= st * .22
+      }
+      if (L.pend && performance.now() - L.pend.at > 110) { L.grab = L.pend.id; L.pend = null }   // Finger ruht: jetzt festhalten
+      if (!RM) physics(L, hw, hh, cx, cy, dt)
+      const S = 1 + (L.fixed ? .03 : .09) * L.s, rad = Math.min(radius(L, r.width, r.height) * SQ, hw, hh)
+      const bev = Math.max(7, Math.min(46, Math.min(hw, hh) * .62, rad) * L.thick)
+      const off = (el as HTMLButtonElement).disabled || el.dataset.dim
+      const a = L.a * L.a * (3 - 2 * L.a) * (1 - Math.max(L.out, pl ? pl.out : 0)) * (off ? .4 : 1) * (dlg && !dlg.contains(el) ? .45 : 1)
+      ;(levels[L.lv] ??= []).push({ el, L, hw, hh, cx, cy, rad, bev, S, ext: Math.hypot(L.dx, L.dy) + Math.max(hw, hh) * Math.abs(S - 1), a, clip, thin: el.matches('.pill, .iconbtn') })
+    }
+
+    // 2) Cover nach der Ebene ihres Glases: sie liegen direkt unter ihm und werden von ihm gebrochen
+    const covs: HTMLElement[][] = []
     for (const el of document.querySelectorAll<HTMLElement>('.cover[data-src]')) {
       const e = coverTex(el.dataset.src!)
       if (e.ok === false) { el.dataset.gl = '0'; continue }
       if (!e.t || hidden(el)) continue
-      const r = el.getBoundingClientRect()
-      if (r.width < 2 || r.bottom < 0 || r.top > h) continue
-      const sc = el.closest('.scroll')
-      let c = sc && coverClip.get(sc); if (sc && !c) { c = sc.getBoundingClientRect(); coverClip.set(sc, c) }
-      const box = r.width / r.height, img = e.w / e.h
-      const glass = el.closest<HTMLElement>('.glass'), a = glass ? lensOf(glass).a : 1   // blendet mit seinem Glas ein
-      gl!.bindTexture(gl!.TEXTURE_2D, e.t)
-      gl!.uniform4f(UC.uR, (r.left + r.width / 2) * dpr, (r.top + r.height / 2) * dpr, r.width / 2 * dpr, r.height / 2 * dpr)
-      gl!.uniform1f(UC.uRad, radiusOf(el) * dpr)
-      gl!.uniform2f(UC.uScale, img > box ? box / img : 1, img > box ? 1 : img / box)
-      gl!.uniform4f(UC.uClip, c ? c.left * dpr : -1e5, c ? c.top * dpr : -1e5, c ? c.right * dpr : 1e5, c ? c.bottom * dpr : 1e5)
-      gl!.uniform1f(UC.uA, a * a * (3 - 2 * a))
-      gl!.drawArrays(gl!.TRIANGLES, 0, 6)
-      if (el.dataset.gl !== '1') el.dataset.gl = '1'
+      const g = el.closest<HTMLElement>('.glass'); (covs[g ? lensOf(g).lv : 0] ??= []).push(el)
     }
-    gl!.disable(gl!.BLEND)
+    const drawCovers = (list: HTMLElement[]) => {
+      gl!.useProgram(pCov!.p)
+      gl!.uniform2f(UC.uRes, cv.width, cv.height); gl!.uniform1f(UC.uM, 0); gl!.uniform1f(UC.uDpr, dpr); gl!.uniform1i(UC.uImg, 0)
+      for (const el of list) {
+        const e = coverTex(el.dataset.src!), r = el.getBoundingClientRect()
+        if (r.width < 2 || r.bottom < 0 || r.top > h) continue
+        const box = r.width / r.height, img = e.w / e.h
+        const glass = el.closest<HTMLElement>('.glass'), gL = glass && lensOf(glass), gp = gL?.par && lensOf(gL.par)
+        const a = gL ? gL.a * (1 - Math.max(gL.out, gp ? gp.out : 0)) : 1   // blendet mit seinem Glas ein und aus
+        gl!.bindTexture(gl!.TEXTURE_2D, e.t)
+        gl!.uniform4f(UC.uR, (r.left + r.width / 2) * dpr, (r.top + r.height / 2) * dpr, r.width / 2 * dpr, r.height / 2 * dpr)
+        gl!.uniform1f(UC.uRad, Math.min(radiusOf(el) * SQ, r.width / 2) * dpr)
+        gl!.uniform2f(UC.uScale, img > box ? box / img : 1, img > box ? 1 : img / box)
+        gl!.uniform4fv(UC.uClip, clipOf(clipFor(el)))
+        gl!.uniform1f(UC.uA, a * a * (3 - 2 * a) * (dlg && !dlg.contains(el) ? .45 : 1))
+        gl!.drawArrays(gl!.TRIANGLES, 0, 6)
+        if (el.dataset.gl !== '1') el.dataset.gl = '1'
+      }
+    }
 
-    gl!.bindFramebuffer(gl!.READ_FRAMEBUFFER, fb); gl!.bindFramebuffer(gl!.DRAW_FRAMEBUFFER, null)
-    gl!.blitFramebuffer(0, 0, cv.width, cv.height, 0, 0, cv.width, cv.height, gl!.COLOR_BUFFER_BIT, gl!.NEAREST)
-    gl!.bindFramebuffer(gl!.FRAMEBUFFER, null); gl!.viewport(0, 0, cv.width, cv.height)
-    gl!.activeTexture(gl!.TEXTURE0); gl!.bindTexture(gl!.TEXTURE_2D, tex)
-
-    gl!.enable(gl!.BLEND)
+    // Eine Lichtquelle für alle: wandert langsam über den oberen Rand und folgt ein wenig dem Finger
+    const lt = RM ? 0 : now / 1000, lx = w * (.3 + .28 * Math.sin(lt * .11) + gx * .15), ly = h * (-.12 + .06 * Math.sin(lt * .07))
     gl!.useProgram(pLens!.p)
     gl!.uniform2f(U.uRes, cv.width, cv.height); gl!.uniform1f(U.uDpr, dpr); gl!.uniform1i(U.uBg, 0)
-    gl!.uniform3f(U.uGlowC, glow[0], glow[1], glow[2]); gl!.uniform1f(U.uLight, lightV)
-    gl!.uniform4f(U.uGlass, G.refr, G.frost, G.disp, G.gloss); gl!.uniform1f(U.uTint, G.tint)
-    gl!.uniform1f(U.uK, 10 * dpr); gl!.uniform1i(U.uNN, 1); gl!.uniform1i(U.uSelf, 0); gl!.uniform1i(U.uNB, 0)
-    gl!.uniform4f(U.uW, 0, 0, 0, 0)
+    gl!.uniform3f(U.uGlowC, glow[0], glow[1], glow[2]); gl!.uniform1f(U.uLight, lightV); gl!.uniform3f(U.uLp, lx * dpr, ly * dpr, lt * .012 % 1)
+    gl!.uniform1f(U.uK, 14 * dpr); gl!.uniform1i(U.uSelf, 0); gl!.uniform1i(U.uNB, 0)
 
-    const clipR = new Map<Element, DOMRect>()
-    for (const el of document.querySelectorAll<HTMLElement>('.glass, .ind')) {
-      if (hidden(el)) continue
-      const r = el.getBoundingClientRect()
-      if (r.width < 2 || r.height < 2 || r.bottom < -40 || r.top > h + 40 || r.right < -40 || r.left > w + 40) continue
-      const L = lensOf(el)
-      if (L.seen !== frame - 1) L.a = 0   // neu sichtbar: weich einblenden
-      L.seen = frame
-      L.a = RM ? 1 : Math.min(1, L.a + dt / .38)
-      const hw = r.width / 2, hh = r.height / 2, cx = r.left + hw, cy = r.top + hh
-      if (L.pend && performance.now() - L.pend.at > 110) { L.grab = L.pend.id; L.pend = null }   // Finger ruht: jetzt festhalten
-      if (!RM) physics(L, hw, hh, cx, cy, dt)
-      const S = 1 + (L.fixed ? .03 : .09) * L.s
-      const ext = Math.hypot(L.dx, L.dy) + Math.max(hw, hh) * Math.abs(S - 1)
-      const rad = radius(L, r.width, r.height), bev = Math.max(9, Math.min(46, Math.min(hw, hh) * .62, rad))
+    const copy = (from: WebGLFramebuffer | null, to: WebGLFramebuffer | null) => {
+      gl!.bindFramebuffer(gl!.READ_FRAMEBUFFER, from); gl!.bindFramebuffer(gl!.DRAW_FRAMEBUFFER, to)
+      gl!.blitFramebuffer(0, 0, cv.width, cv.height, 0, 0, cv.width, cv.height, gl!.COLOR_BUFFER_BIT, gl!.NEAREST)
+      gl!.bindFramebuffer(gl!.FRAMEBUFFER, to)
+    }
+    const moving = (x: Item) => Math.abs(x.L.dx) + Math.abs(x.L.dy) + Math.abs(x.L.s) * 10 > .6
+    const shadow = (x: Item) => {
+      const blur = (x.thin ? 9 : x.L.thick > 1 ? 24 : 17), vx = x.cx - lx, vy = x.cy - ly, n = Math.hypot(vx, vy) || 1, o = blur * .55
+      gl!.uniform4f(US.uR, x.cx * dpr, x.cy * dpr, x.hw * dpr, x.hh * dpr); gl!.uniform1f(US.uM, (blur * 2) * dpr)
+      gl!.uniform1f(US.uRad, x.rad * .7 * dpr); gl!.uniform1f(US.uBlur, blur * dpr); gl!.uniform1f(US.uA, x.a * (.5 - .3 * lightV))
+      gl!.uniform2f(US.uOff, vx / n * o * dpr, vy / n * o * dpr); gl!.uniform4fv(US.uClip, clipOf(x.clip))
+      gl!.drawArrays(gl!.TRIANGLES, 0, 6)
+    }
+    const lens = (x: Item, all: Item[]) => {
+      const { el, L, hw, hh, cx, cy } = x
       L.g = el.classList.contains('down') ? 1 : L.g * .94
-      NR.set([cx * dpr, cy * dpr, hw * dpr, hh * dpr]); NJ.set([L.ax * dpr, L.ay * dpr, L.dx * dpr, L.dy * dpr])
-      NQ.set([rad * dpr, S, sigOf(L, hw, hh) * dpr, bev * dpr]); NG.set([cx * dpr, cy * dpr, L.g, 0])
+      // Verschmelzen: nur Knöpfe in Bewegung mit direkten Nachbarn (in Ruhe kostet es nichts)
+      const near = x.thin && !RM ? all.filter(y => y !== x && y.thin && Math.abs(y.cx - cx) - y.hw - hw < 16 && Math.abs(y.cy - cy) - y.hh - hh < 16 && (moving(x) || moving(y))).slice(0, 7) : []
+      ;[x, ...near].forEach((y, i) => {
+        NR.set([y.cx * dpr, y.cy * dpr, y.hw * dpr, y.hh * dpr], i * 4); NJ.set([y.L.ax * dpr, y.L.ay * dpr, y.L.dx * dpr, y.L.dy * dpr], i * 4)
+        NQ.set([y.rad * dpr, y.S, sigOf(y.L, y.hw, y.hh) * dpr, y.bev * dpr], i * 4); NG.set([y.cx * dpr, y.cy * dpr, y.L.g, 0], i * 4)
+      })
+      gl!.uniform1i(U.uNN, 1 + near.length)
       gl!.uniform4fv(U['uNR[0]'], NR); gl!.uniform4fv(U['uNJ[0]'], NJ); gl!.uniform4fv(U['uNQ[0]'], NQ); gl!.uniform4fv(U['uNG[0]'], NG)
-      const a = L.a * L.a * (3 - 2 * L.a) * (el.dataset.dim ? .45 : 1)
-      const cov = el.querySelector<HTMLElement>('.cover[data-gl="1"]')   // Cover unter diesem Glas: dort kaum Brechung
-      if (cov) {
+      const cov = el.querySelector<HTMLElement>('.cover[data-gl="1"]')   // Cover direkt unter diesem Glas: dort kaum Brechung
+      if (cov && cov.closest('.glass') === el) {
         const q = cov.getBoundingClientRect()
         gl!.uniform4f(U.uCov, (q.left + q.width / 2) * dpr, (q.top + q.height / 2) * dpr, q.width / 2 * dpr, q.height / 2 * dpr)
         gl!.uniform1f(U.uCovR, radiusOf(cov) * dpr)
       } else gl!.uniform4f(U.uCov, 0, 0, 0, 0)
-      gl!.uniform1f(U.uTint, el.hasAttribute('data-accent') ? Math.max(G.tint, .3) : G.tint)   // z. B. ignorierte Playlists: leicht in der Akzentfarbe
+      const c = el.classList, red = c.contains('danger'), full = c.contains('hot') || el.className === 'ind'
+      const age = (performance.now() - L.tap) / 1000, wave = L.tap && age < 1.1 && !RM ? .42 * Math.exp(-age * 3.4) : 0   // Welle läuft vom Finger aus
+      const press = Math.max(0, Math.min(1, L.s)) * (L.grab !== null ? 1 : 0)
+      gl!.uniform4f(U.uW, L.ax * dpr, L.ay * dpr, age * 380 * dpr, wave)
+      gl!.uniform4f(U.uGlass, G.refr * (1 + .5 * press), G.frost, G.disp, G.gloss)
+      gl!.uniform1f(U.uTint, G.tint)
+      gl!.uniform4f(U.uMat, full ? .86 : red ? .42 : el.hasAttribute('data-accent') ? .26 : 0, press, x.thin && !full ? .6 : 1, x.thin ? .92 : .66)
+      if (red) gl!.uniform3f(U.uTC, RED[0], RED[1], RED[2]); else gl!.uniform3f(U.uTC, glow[0], glow[1], glow[2])
       gl!.uniform4f(U.uR, cx * dpr, cy * dpr, hw * dpr, hh * dpr)
-      gl!.uniform3f(U.uP, rad * dpr, bev * dpr, a)
-      const sc = el.parentElement?.closest('.scroll')   // Scrollbereich: außerhalb kein Glas, am Rand weicher Verlauf
-      if (sc) {
-        let c = clipR.get(sc); if (!c) { c = sc.getBoundingClientRect(); clipR.set(sc, c) }
-        gl!.uniform4f(U.uClip, c.left * dpr, c.top * dpr, c.right * dpr, c.bottom * dpr)
-      } else gl!.uniform4f(U.uClip, -1e5, -1e5, 1e5, 1e5)
-      gl!.uniform1f(U.uM, (ext + 4) * dpr)
+      gl!.uniform3f(U.uP, x.rad * dpr, x.bev * dpr, x.a)
+      gl!.uniform4fv(U.uClip, clipOf(x.clip))
+      gl!.uniform1f(U.uM, (x.ext + (near.length ? 14 : 4)) * dpr)
       gl!.drawArrays(gl!.TRIANGLES, 0, 6)
     }
+
+    // 3) Ebene für Ebene zeichnen: jede bricht das Bild aller Ebenen darunter
+    gl!.activeTexture(gl!.TEXTURE0)
+    let src = 0
+    for (let k = 0; k < Math.max(levels.length, covs.length); k++) {
+      if (covs[k]) { gl!.enable(gl!.BLEND); gl!.bindFramebuffer(gl!.FRAMEBUFFER, buf[src].fb); drawCovers(covs[k]) }
+      const list = levels[k]
+      if (!list) continue
+      copy(buf[src].fb, buf[1 - src].fb)
+      gl!.bindTexture(gl!.TEXTURE_2D, buf[src].tex); gl!.enable(gl!.BLEND)
+      gl!.useProgram(pSh!.p); gl!.blendFunc(gl!.ONE, gl!.ONE_MINUS_SRC_ALPHA)
+      gl!.uniform2f(US.uRes, cv.width, cv.height); gl!.uniform1f(US.uDpr, dpr); gl!.uniform1i(US.uBg, 0)
+      list.forEach(shadow)
+      gl!.blendFunc(gl!.SRC_ALPHA, gl!.ONE_MINUS_SRC_ALPHA); gl!.useProgram(pLens!.p)
+      list.forEach(x => lens(x, list))
+      src = 1 - src
+    }
+    gl!.disable(gl!.BLEND)
+    copy(buf[src].fb, null)
   }
   document.documentElement.classList.add('gl')
   render = draw

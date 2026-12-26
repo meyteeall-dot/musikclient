@@ -20,6 +20,9 @@ vec3 tColor(vec2 uv, vec2 b){
   col = mix(col, vec3(.08,.85,.95), .70 * lay(b, vec2(.05,.70), vec2(.42,.30)));
   col = mix(col, vec3(1.,.52,.16),  .85 * lay(b, vec2(.88,.90), vec2(.55,.32)));
   col = mix(col, vec3(1.,.80,.35),  .45 * lay(b, vec2(.40,.55), vec2(.30,.18)));
+  // Seidenfalten: feine helle Linien, damit das Glas etwas zu brechen hat
+  float f1 = sin(b.x * 11. + sin(b.y * 7. + uT * .12) * 1.8 + b.y * 5.), f2 = sin(b.y * 17. - b.x * 6. + sin(b.x * 5. - uT * .09) * 1.5);
+  col += col * (.38 * smoothstep(.8, 1., f1) + .22 * smoothstep(.86, 1., f2));
   return col * (1. + .14 * sin(b.x * 7. + b.y * 4. + uT * .15));
 }
 // 1 Schwarz-Weiß: Schwarz mit weißen Flächen und Bändern, scharfe Kanten für Regenbogensäume im Glas
@@ -175,6 +178,8 @@ uniform vec2 uRes; uniform vec4 uR; uniform vec3 uP; uniform float uDpr; uniform
 uniform vec4 uW;    // Welle: Ursprung relativ zur Mitte (xy), Radius der Front (z), Stärke (w)
 uniform vec4 uGlass; uniform float uTint;   // Regler: Lichtbrechung, Milchglas, Regenbogen, Glanz; Färbung
 uniform vec4 uClip; // Scrollbereich (links, oben, rechts, unten): außerhalb kein Glas, am Rand 14 px Verlauf
+uniform vec3 uLp;   // gemeinsame Lichtquelle: Lage auf dem Schirm (xy), Lauf des Glanzstreifens (z)
+uniform vec4 uMat; uniform vec3 uTC;   // Farbglas-Stärke, Druck (gehalten), Glanz-Faktor, Abdunklung; Farbe des Farbglases
 uniform vec4 uCov; uniform float uCovR;   // Cover unter diesem Glas (Mitte, halbe Größe; z <= 0: keins), Eckenradius
 // Index 0 ist dieses Glas, danach die Nachbarn, mit denen es verschmelzen kann.
 uniform vec4 uNR[8];  // Mitte, halbe Größe
@@ -188,13 +193,15 @@ uniform int uNB;
 uniform int uNN; uniform float uK;   // Anzahl, Verschmelz-Reichweite
 in vec2 vP; out vec4 o;
 
+// Ecken als Superellipse (Exponent 4): laufen weich in die Gerade. Der Radius kommt dafür vergrößert herein (engine.ts, SQ)
+float sq(vec2 v){ v *= v; v *= v; return sqrt(sqrt(v.x + v.y)); }
 vec2 restN(vec2 p, int i){
   vec2 q = (p - uNR[i].xy) / uNQ[i].y, a = uNJ[i].xy / uNQ[i].y;
   return q - uNJ[i].zw * exp(-dot(q - a, q - a) / (uNQ[i].z * uNQ[i].z));
 }
 float sdN(vec2 p, int i){
   vec2 b = abs(restN(p, i)) - uNR[i].zw + uNQ[i].x;
-  return length(max(b, 0.)) + min(max(b.x, b.y), 0.) - uNQ[i].x;
+  return sq(max(b, 0.)) + min(max(b.x, b.y), 0.) - uNQ[i].x;
 }
 float smink(float a, float b, float k){ float h = max(k - abs(a - b), 0.) / k; return min(a, b) - h * h * k * .25; }
 float seg(vec2 p, vec4 s){ vec2 pa = p - s.xy, ba = s.zw - s.xy; return length(pa - ba * clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0., 1.)); }
@@ -232,7 +239,7 @@ void main(){
   float bf = smoothstep(0., 3. * uDpr, dmin - d0);   // 1 im Hals der Brücke, 0 im Tropfen selbst
   vec2 g = vec2(box(vP + vec2(1., 0.)) - box(vP - vec2(1., 0.)), box(vP + vec2(0., 1.)) - box(vP - vec2(0., 1.))) * .5;
   float gm = max(length(g), .05), d = d0 / gm;   // echte Distanz trotz Dehnung
-  float cov = 1. - smoothstep(-uDpr, uDpr, d);
+  float cov = 1. - smoothstep(-.8, .8, d);
   if (cov <= 0.) discard;
   vec2 n2 = g / gm;
   // Wölbung und Kantenbreite über alle beteiligten Gläser gemischt: keine Naht in der Brücke
@@ -241,7 +248,7 @@ void main(){
     float w = exp(-max(sdN(vP, i), 0.) / (12. * uDpr)) + 1e-4;
     dome += restN(vP, i) / max(uNR[i].z, uNR[i].w) * w; B += uNQ[i].w * w; ws += w;
   }
-  dome *= .22 / ws; B /= ws;
+  dome *= .22 * (1. + 1.4 * uMat.y) / ws; B *= (1. - .3 * uMat.y) / ws;
   // im Faden: Kantenbreite = Fadendicke, damit er rund wie ein Zylinder wirkt
   float rb = B, sb = 1e9;
   for (int j = 0; j < uNB; j++){ float e = seg(vP, uBA[j]) - uBR[j].x; if (e < sb){ sb = e; rb = uBR[j].x; } }
@@ -265,7 +272,8 @@ void main(){
   // Fächer höchstens 8 px breit: sonst werden die 7 Wellenlängen zu 7 versetzten Kopien (Treppenstufen) statt Verlauf
   vec2 oc = (o0 + o1) * .5, od = (o1 - o0) * .5; float sl = length(od) * 2.;
   if (sl > 8. * uDpr) od *= 8. * uDpr / sl;
-  od *= uGlass.z * (1. - cm);   // Regler Regenbogen; über dem Cover keine Farbsäume
+  float corner = smoothstep(.25, .95, 2. * abs(n2.x * n2.y));
+  od *= uGlass.z * (1. - cm) * mix(.12, .75, corner);   // Regler Regenbogen; über dem Cover keine Farbsäume
   o0 = oc - od; o1 = oc + od;
   if (length(o1 - o0) < .75){ refr = bgAt(vP + (o0 + o1) * .5); }   // innen: Farben fallen zusammen, eine Abtastung reicht
   else {
@@ -273,33 +281,48 @@ void main(){
     for (int i = 0; i < NW; i++){ float t = float(i) / float(NW - 1); refr += bgAt(vP + mix(o0, o1, t)) * spec(t); }
     refr /= SPW;
   }
-  if (uGlass.y > .01){   // Regler Milchglas: Hintergrund weichzeichnen und leicht milchig machen
-    vec2 c0 = (o0 + o1) * .5; float rb = (6. + 22. * uGlass.y) * uDpr; vec3 acc = vec3(0.);
-    for (int i = 0; i < 8; i++){ float an = float(i) * .7854; vec2 dd = vec2(cos(an), sin(an)) * rb; acc += bgAt(vP + c0 + dd) + bgAt(vP + c0 + dd * .45); }
-    refr = mix(refr, acc / 16., min(1., uGlass.y * 1.4));
-    refr = mix(refr, vec3(1.), .14 * uGlass.y * (1. - uLight));
+  float fr = uGlass.y * (1. - .9 * uMat.y) * (1. - cm);
+  if (fr > .01){   // Regler Milchglas: Hintergrund weichzeichnen und leicht milchig machen; beim Halten klar
+    vec2 c0 = (o0 + o1) * .5; float rb = (6. + 22. * fr) * uDpr; vec3 acc = vec3(0.);
+    for (int i = 0; i < 8; i++){ float an = float(i) * .7854; vec2 dd = vec2(cos(an), sin(an)) * rb * (i % 2 == 0 ? 1. : .5); acc += bgAt(vP + c0 + dd); }
+    refr = mix(refr, acc / 8., min(1., fr * 2.4));
+    refr = mix(refr, vec3(1.), .14 * fr * (1. - uLight));
   }
   float l = dot(refr, vec3(.299, .587, .114));
   refr = mix(vec3(l), refr, 1.2) * mix(1.05, 1., uLight) + .015 * (1. - uLight);   // auf hellem Grund nicht aufhellen, sonst grell
 
-  float F = pow(1. - N.z, 3.);
-  vec3 refl = bgAt(vP + n2 * (B * 2.2 + depth)) * mix(1.25, .97, uLight) + vec3(.55, .6, .7) * smoothstep(.2, -.9, n2.y) * .5 * (1. - uLight);
-  vec3 col = mix(refr, refl, min(1., F * mix(.8, .5, uLight) * (1. - .9 * bf) * uGlass.w * (1. - cm)));   // dünner Hals spiegelt kaum
+  // Körper: oben heller, unten tiefer; helle Stellen gedämpft, damit Schrift lesbar bleibt
+  float yy = clamp((vP.y - uR.y) / uR.w, -1., 1.) * .5 + .5;
+  vec3 deep = refr * mix(1., uMat.w, smoothstep(.0, .5, x)) * mix(1., .55, smoothstep(.3, .95, l)) * mix(1.1, .84, yy);
+  refr = mix(deep, mix(refr, vec3(1.), .34 - .14 * yy), uLight);
+  if (uCov.z > 0.){   // Farbe des Covers strahlt in sein Glas
+    vec2 h = uCov.zw * vec2(.5, .4);
+    vec3 cc = (bgAt(uCov.xy + h) + bgAt(uCov.xy - h) + bgAt(uCov.xy + h * vec2(-1., 1.))) / 3.;
+    float cd = length(max(abs(vP - uCov.xy) - uCov.zw, 0.));
+    refr = mix(refr, mix(cc * .8, mix(cc, vec3(1.), .5), uLight), .5 * exp(-cd / (uCov.z * 1.5)) * (1. - cm));
+  }
+  refr = mix(refr, uTC * (.72 + .3 * l) * mix(1.12, .88, yy), uMat.x);   // farbiges Glas (Hauptknopf, Auswahl, Warnung)
 
-  vec2 L = normalize(vec2(-.6, -.8));
-  float up = max(dot(n2, L), 0.), dn = max(dot(n2, -L), 0.);
-  // Lichtring spektral zerlegt: jede Wellenlänge sitzt etwas anders, weißes Licht bekommt Regenbogensäume
+  vec2 L = normalize(uLp.xy - mix(uR.xy, vP, .35));   // je nach Lage auf dem Schirm fällt das Licht anders ein
+  float up = max(dot(n2, L), 0.), dn = max(dot(n2, -L), 0.), gl = uGlass.w * uMat.z;
+  float F = pow(1. - N.z, 3.);
+  vec3 refl = bgAt(vP + n2 * (B * 2.2 + depth)) * mix(1.15, .97, uLight) + vec3(.5, .55, .65) * up * .5 * (1. - uLight);
+  vec3 col = mix(refr, refl, min(1., F * mix(.7, .5, uLight) * (.2 + .8 * up) * (1. - .9 * bf) * gl * (1. - cm)));   // Rand nur zur Lichtseite hell
+  col *= 1. - .42 * pow(dn, 1.2) * (1. - smoothstep(.0, .32, x)) * (1. - uLight);   // dunkler Innenrand gegenüber dem Licht
+
   vec3 ring = vec3(0.);
   for (int i = 0; i < NW; i++){
-    float t = float(i) / float(NW - 1), xs = x + (t - .5) * .09;
-    ring += spec(t) * smoothstep(.10, .18, xs) * (1. - smoothstep(.22, .36, xs));
+    float t = float(i) / float(NW - 1), xs = x + (t - .5) * .07 * corner;
+    ring += spec(t) * smoothstep(.0, .08, xs) * (1. - smoothstep(.1, .3, xs));
   }
   ring /= SPW;
   float lit = 1. - bf;   // Licht im Hals dämpfen, sonst wirkt die Brücke grell
-  col += ring * lit * uGlass.w * (pow(up, 2.5) * 1.15 + pow(dn, 3.) * .45);
-  col += refr * smoothstep(.02, .2, x) * (1. - smoothstep(.25, .65, x)) * pow(dn, 1.5) * 1.1 * lit;
-  vec3 H = normalize(normalize(vec3(-.45, -.65, .6)) + vec3(0., 0., 1.));
-  col += pow(max(dot(N, H), 0.), 120.) * 1.3 * lit * uGlass.w;
+  col += ring * lit * gl * (.06 + pow(up, 2.2) * .85 + pow(dn, 5.) * .16);
+  col += refr * smoothstep(.2, .4, x) * (1. - smoothstep(.45, .95, x)) * pow(dn, 1.5) * .55 * lit;   // gebündeltes Licht auf der Gegenseite
+  vec3 H = normalize(normalize(vec3(L * .8, .6)) + vec3(0., 0., 1.));
+  col += pow(max(dot(N, H), 0.), 90.) * .55 * lit * gl;
+  float sb = (fract((vP.x * .55 + vP.y) / uRes.y * .8 - uLp.z) - .5) * 9.;   // Glanzstreifen steht im Raum: Karten gleiten beim Scrollen hindurch
+  col += .075 * exp(-sb * sb) * gl * smoothstep(0., .5, x) * (1. - cm);
 
   for (int i = 0; i < uNN; i++){   // Leuchten fließt auch durch die Brücke ins Nachbarglas
     float gd = length(vP - uNG[i].xy) / max(uNR[i].z, uNR[i].w);
@@ -307,7 +330,7 @@ void main(){
   }
   col = mix(col, col * .5 + uGlowC * .45, uTint * .7);   // Regler Färbung: Glas in der Akzentfarbe
   col *= 1. - uLight * .14 * pow(1. - x, 2.) * (1. - bf);   // heller Grund: Glas bekommt am Rand etwas Tiefe statt zu verschwinden
-  col = mix(bgAt(vP), col, smoothstep(0., .12, x));   // Rand fließt in den Hintergrund
+  col = mix(bgAt(vP), col, smoothstep(-.02, .05, x));   // Rand fließt in den Hintergrund
   o = vec4(col, cov * uP.z * clipA);
 }`;
 
@@ -322,9 +345,30 @@ void main(){
   float cd = min(vP.y - uClip.y, uClip.w - vP.y);
   if (cd <= 0.) discard;
   vec2 q = abs(vP - uR.xy) - uR.zw + uRad;
-  float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - uRad;
+  vec2 m = max(q, 0.); m *= m; m *= m;   // gleiche weiche Ecke wie das Glas
+  float d = sqrt(sqrt(m.x + m.y)) + min(max(q.x, q.y), 0.) - uRad;
   float a = 1. - smoothstep(-.75 * uDpr, .75 * uDpr, d);
   if (a <= 0.) discard;
   vec2 uv = (vP - uR.xy) / (2. * uR.zw) * uScale + .5;
   o = vec4(texture(uImg, uv).rgb, a * smoothstep(0., 14. * uDpr, cd) * uA);
+}`;
+
+
+/* Schatten unter jedem Glas, vor den Linsen gezeichnet: dunkel und weich, an der lichtabgewandten Seite fällt
+   das gebündelte, farbige Licht hindurch. Ausgabe vormultipliziert. */
+export const GL_SHADOW_FS = `#version 300 es
+precision highp float;
+uniform vec2 uRes; uniform vec4 uR; uniform float uRad, uDpr, uBlur, uA; uniform vec2 uOff; uniform vec4 uClip; uniform sampler2D uBg;
+in vec2 vP; out vec4 o;
+float sd(vec2 p){ vec2 q = abs(p) - uR.zw + uRad; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - uRad; }
+void main(){
+  float cd = min(vP.y - uClip.y, uClip.w - vP.y);
+  if (cd <= 0.) discard;
+  vec2 p = vP - uR.xy;
+  float d = sd(p - uOff), s = 1. - smoothstep(-uBlur, uBlur, d), e = sd(p);
+  float side = clamp(dot(p / uR.zw, normalize(uOff)), 0., 1.);
+  float c = exp(-pow((e - uBlur * .3) / (uBlur * .38), 2.)) * side;
+  vec3 b = texture(uBg, vec2(vP.x - p.x * .25, uRes.y - vP.y + p.y * .25) / uRes).rgb;
+  float k = uA * smoothstep(0., 14. * uDpr, cd);
+  o = vec4(b * c * .75 * k, s * s * k);
 }`;

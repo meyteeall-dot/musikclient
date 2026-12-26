@@ -3,6 +3,7 @@ import { choose, reject, suggest, type SuggestResult } from '../features/suggest
 import { searchTracks, type SearchHit } from '../spotify/api'
 import { play } from '../spotify/player'
 import { Cover, CoverRow } from './Cover'
+import { Back, Icon } from './Kit'
 import type { Playlist } from '../data/db'
 import { PickPlaylist } from './PickPlaylist'
 import { Preview } from './Preview'
@@ -35,11 +36,11 @@ export function Search({ onError, onAdded }: { onError: (m: string) => void; onA
 function Sugg(p: { image?: string; name: string; reason: string; votes?: string; state?: 'busy' | 'done'; onAdd: () => void; onNever: () => void }) {
   return <section className="panel glass sugg">
     <div className="sugg-head"><Cover url={p.image} /><b>{p.name}</b>
-      {!p.state && <button className="never" aria-label="Passt auf keinen Fall" title="Passt auf keinen Fall" onClick={p.onNever}>✕</button>}</div>
+      {!p.state && <button className="never" aria-label="Passt auf keinen Fall" title="Passt auf keinen Fall" onClick={p.onNever}><Icon n="x" /></button>}</div>
     <p>{p.reason}</p>
     {p.votes && <small className="votes">{p.votes}</small>}
     <button className={'pill glass' + (p.state ? '' : ' hot')} disabled={!!p.state} onClick={p.onAdd}>
-      {p.state === 'done' ? 'Hinzugefügt ✓' : p.state ? 'Füge hinzu …' : 'Hinzufügen'}
+      {!p.state && <Icon n="plus" />}{p.state === 'done' ? 'Hinzugefügt ✓' : p.state ? 'Füge hinzu …' : 'Hinzufügen'}
     </button>
   </section>
 }
@@ -80,8 +81,9 @@ export function SongSuggest({ song, back, onBack, onError, onAdded }: { song: Se
   }
 
   return <div className="panels">
+    <Back label={back} onClick={onBack} />
     <CoverRow image={song.image} title={song.name} sub={`${song.artists.join(', ')}${song.year ? ` · ${song.year}` : ''}`} />
-    <div className="actions center"><button className="pill glass" onClick={() => play({ uris: [song.uri] }).catch(e => onError(e.message))}>▶ Abspielen</button> <Preview uri={song.uri} onError={onError} /></div>
+    <div className="actions center"><button className="pill glass" onClick={() => play({ uris: [song.uri] }).catch(e => onError(e.message))}><Icon n="play" />Abspielen</button> <Preview uri={song.uri} onError={onError} /></div>
     {!res && <p className="cap">Mehrere KIs stimmen ab … (höchstens 20 Sekunden)</p>}
     {res?.suggestions.map((s, i) => <Sugg key={s.playlist.id} image={s.playlist.image} name={s.playlist.name} reason={s.reason} votes={s.votes}
       state={added[s.playlist.id]} onAdd={() => add(i)} onNever={() => no(i)} />)}
@@ -91,7 +93,6 @@ export function SongSuggest({ song, back, onBack, onError, onAdded }: { song: Se
     {res && !res.suggestions.length && <p className="cap">Keine eigene Playlist gefunden, in die der Song noch passt.</p>}
     {res?.contains.length ? <p className="cap">Schon drin in: {res.contains.map(p => p.name).join(', ')}</p> : null}
     {res && <p className="cap">Vorschläge von: {res.provider}</p>}
-    <div className="actions center"><button className="pill glass" onClick={onBack}>{back}</button></div>
   </div>
 
 }

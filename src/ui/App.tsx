@@ -18,6 +18,7 @@ import { Player } from './Player'
 import { PlaylistView } from './PlaylistView'
 import { Playlists } from './Organize'
 import { UndoBar } from './Undo'
+import { Back, count, Icon, Info } from './Kit'
 import { Search } from './Search'
 import { Tools } from './Tools'
 import { applyGlass, applyTheme, GLASS_DEFAULTS, GLASS_SLIDERS, THEMES, type GlassValues, type ThemeId } from './glass/engine'
@@ -123,26 +124,28 @@ export function App() {
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick) }
   }, [loggedIn, sync])
 
+  const app = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {   // Inhalt gleitet unter Kopf- und Fußleiste durch: ihre Höhe bestimmt Abstand und Verlauf
+    const a = app.current!, top = a.querySelector('.top')!, dock = a.querySelector('.dock')!
+    const ro = new ResizeObserver(() => {
+      a.style.setProperty('--head', `${top.getBoundingClientRect().bottom}px`); a.style.setProperty('--dock', `${innerHeight - dock.getBoundingClientRect().top}px`)
+    })
+    ro.observe(top); ro.observe(dock); ro.observe(a); return () => ro.disconnect()
+  }, [])
   const open = openId ? playlists.find(p => p.id === openId) : undefined
 
   return (
-    <div className="app">
-      <header className="top">
+    <div className="app" ref={app}>
+      <header className="top glass" data-fixed>
+        <span id="back" />
         <div className="brand"><span className="dot" /><span className="word">Musik<i>·</i>client</span></div>
+        <div className="stat" aria-live="polite"><b>{busy ? 'Abgleich …' : count(playlists.length, 'Playlist')}</b><small>{loggedIn ? status : 'nicht verbunden'}</small></div>
         <div className="tools">
           {loggedIn && <button className={'iconbtn glass' + (busy ? ' spin' : '')} aria-label="Jetzt abgleichen" onClick={async () => { if (!busy) { await clearPause(); sync() } }}>
             <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" /></svg>
           </button>}
         </div>
       </header>
-
-      <div className="readout glass" aria-live="polite">
-        <div><span className="k">Bibliothek</span><span className="n">{busy ? 'Abgleich …' : `${playlists.length} Playlists`}</span></div>
-        <span className="v">{loggedIn ? status : 'nicht verbunden'}</span>
-      </div>
-
-      <UndoBar onError={setError} />
-      {error && <div className="panel glass error" onClick={() => setError('')}>{error}</div>}
 
       <Scroll key={`${tab}${openId ?? ''}${manage}${fresh}`}>
         {tab === 'search' && (loggedIn
@@ -161,7 +164,12 @@ export function App() {
           onLogout={async () => { await logout(); setLoggedIn(false) }} />}
       </Scroll>
 
-      <Tabs tab={tab} onPick={t => { setTab(t); setOpenId(null); setManage(false); setFresh(f => f + 1) }} />
+      <div className="dock">
+        {error && <button className="toast glass danger" role="alert" onClick={() => setError('')}><span>{error}</span><Icon n="x" /></button>}
+        <UndoBar onError={setError} />
+        <div id="dock-slot" />
+        <Tabs tab={tab} onPick={t => { setTab(t); setOpenId(null); setManage(false); setFresh(f => f + 1) }} />
+      </div>
     </div>
   )
 }
@@ -208,7 +216,7 @@ function Tabs({ tab, onPick }: { tab: Tab; onPick: (t: Tab) => void }) {
       const nr = nav.current!.getBoundingClientRect()
       geo.current = [...nav.current!.querySelectorAll<HTMLElement>('.tab')].map(t => {
         const r = t.getBoundingClientRect(), lw = t.querySelector('.lbl')!.getBoundingClientRect().width
-        return { c: r.left + r.width / 2 - nr.left, w: Math.min(r.width + 8, Math.max(54, lw + 24)) }
+        return { c: r.left + r.width / 2 - nr.left, w: Math.min(r.width + 14, Math.max(54, lw + 26)) }
       })
       if (!swp.current?.on) place(cur.current)
     }
@@ -267,7 +275,8 @@ function Settings(p: { loggedIn: boolean; onLogout: () => void; onError: (m: str
   const save = async () => { await kv.set('clientId', clientId.trim()); setSaved(true); setTimeout(() => setSaved(false), 1500) }
   const copy = async () => { await navigator.clipboard.writeText(redirectUri()); setCopied(true); setTimeout(() => setCopied(false), 1500) }
 
-  return <div className="panels">
+  return <div className="panels cols"><div className="panels">
+    <h3 className="grp">Konto</h3>
     <section className="panel glass">
       <h2>Spotify</h2>
       <label className="k">Redirect-URI (ins Dashboard eintragen)</label>
@@ -276,19 +285,23 @@ function Settings(p: { loggedIn: boolean; onLogout: () => void; onError: (m: str
       <input id="cid" className="field mono" value={clientId} onChange={e => setClientId(e.target.value)}
         placeholder="aus dem Spotify Dashboard einfügen" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
       <div className="actions">
-        <button className="pill glass" onClick={save}>{saved ? 'Gespeichert ✓' : 'Speichern'}</button>
+        <button className={'pill glass' + (p.loggedIn ? ' hot' : '')} onClick={save}>{saved ? 'Gespeichert ✓' : 'Speichern'}</button>
         {p.loggedIn
-          ? <button className="pill glass" onClick={p.onLogout}>Abmelden</button>
+          ? <button className="pill glass danger" onClick={p.onLogout}>Abmelden</button>
           : <button className="pill glass hot" onClick={async () => { await save(); login().catch(e => p.onError(e.message)) }}>Mit Spotify anmelden</button>}
       </div>
     </section>
+    <h3 className="grp">KI</h3>
     <AiKeys onSaved={p.onAiSaved} />
+    </div><div className="panels">
+    <h3 className="grp">Daten</h3>
     <Backup onError={p.onError} />
     <SoundStatus />
+    <h3 className="grp">Aussehen</h3>
     <Look />
     <p className="cap">Alle Daten und Schlüssel bleiben nur auf diesem Gerät gespeichert.</p>
     <p className="cap">Version vom {new Date(__BUILD__).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</p>
-  </div>
+  </div></div>
 }
 
 /** Farbwelt und Glas-Regler aus Druckpunkt; lokal gespeichert. */
@@ -300,7 +313,7 @@ function Look() {
   const change = (g: GlassValues) => { setGlass(g); applyGlass(g); kv.set('glass', g) }
 
   return <section className="panel glass">
-    <h2>Aussehen</h2>
+    <h2>Farbwelt und Glas</h2>
     <span className="k">Farbwelt · {THEMES[theme].name}</span>
     <div className="swatches" role="radiogroup" aria-label="Farbwelt">
       {(Object.keys(THEMES) as ThemeId[]).map(id => <button key={id} className="swatch" role="radio" aria-checked={id === theme}
@@ -309,7 +322,7 @@ function Look() {
     {GLASS_SLIDERS.map(s => <div className="gs" key={s.k}>
       <div className="gs-head"><span>{s.name}</span><b>{glass[s.k]} %</b></div>
       <div className="gs-track glass" style={{ '--v': glass[s.k] / 100 } as React.CSSProperties}>
-        <span className="gs-fill" /><span className="gs-thumb glass" />
+        <span className="gs-fill" /><span className="gs-thumb" />
         <input type="range" min={0} max={100} value={glass[s.k]} aria-label={s.name}
           onChange={e => change({ ...glass, [s.k]: +e.target.value })} />
       </div>
@@ -356,7 +369,7 @@ function AiKeys({ onSaved }: { onSaved: () => void }) {
   </div>
   return <section className="panel glass">
     <h2>KI</h2>
-    <p className="cap left">Die App fragt die Anbieter der Reihe nach; ist einer am Limit, übernimmt der nächste. Meist hat jedes Modell sein eigenes Kontingent. Beim Speichern (und einmal täglich) trägt die App alle Modelle ein, die Ihre Schlüssel nutzen können; nicht freigegebene überspringt sie von selbst.</p>
+    <Info lead="Die App fragt die Anbieter der Reihe nach; ist einer am Limit, übernimmt der nächste.">Meist hat jedes Modell sein eigenes Kontingent. Beim Speichern (und einmal täglich) trägt die App alle Modelle ein, die deine Schlüssel nutzen können; nicht freigegebene überspringt sie von selbst.</Info>
     {fields.map(([k, label, type]) => <div key={k}>{input(k, label, v[k] ?? '', x => setV({ ...v, [k]: x }), type)}</div>)}
     {extra.map(x => <div key={x.id} className="extra-ai">
       <b>{x.name}</b>
@@ -366,12 +379,12 @@ function AiKeys({ onSaved }: { onSaved: () => void }) {
       {test[x.id] && <p className={'cap left' + (test[x.id].startsWith('✕') ? ' err' : '')}>{test[x.id]}</p>}
       <div className="actions">
         <button className="pill glass mini" onClick={() => runTest(x)}>Testen</button>
-        <button className="pill glass mini" onClick={() => setExtra(xs => xs.filter(y => y.id !== x.id))}>Entfernen</button>
+        <button className="pill glass mini danger" onClick={() => setExtra(xs => xs.filter(y => y.id !== x.id))}>Entfernen</button>
       </div>
     </div>)}
     <span className="k">Weiteren Anbieter hinzufügen</span>
     <div className="actions">{AI_PRESETS.map(p => <button key={p.name} className="pill glass mini"
-      onClick={() => setExtra(xs => [...xs, { ...p, id: crypto.randomUUID(), key: '' }])}>+ {p.name}</button>)}</div>
+      onClick={() => setExtra(xs => [...xs, { ...p, id: crypto.randomUUID(), key: '' }])}><Icon n="plus" />{p.name}</button>)}</div>
     <div className="actions"><button className="pill glass hot" onClick={save}>{saved || 'Speichern'}</button></div>
   </section>
 }
@@ -391,21 +404,21 @@ function Backup({ onError }: { onError: (m: string) => void }) {
   }
   return <section className="panel glass">
     <h2>Daten sichern &amp; übertragen</h2>
-    <p className="cap left">{safe ? 'Der Browser hat zugesagt, die Daten dauerhaft zu behalten.' : 'Der Browser darf die Daten bei Platzmangel oder nach längerer Nichtnutzung löschen.'} Am sichersten: Musikclient über „Teilen → Zum Home-Bildschirm“ als App installieren und ab und zu eine Sicherung speichern.</p>
+    <Info lead={safe ? 'Der Browser hat zugesagt, die Daten dauerhaft zu behalten.' : 'Der Browser darf die Daten bei Platzmangel oder nach längerer Nichtnutzung löschen.'}>Am sichersten: Musikclient über „Teilen → Zum Home-Bildschirm“ als App installieren und ab und zu eine Sicherung speichern.</Info>
     <p className="cap left">Letzte Sicherung: {last ? new Date(last).toLocaleDateString('de-DE') : 'noch keine'}</p>
-    <div className="actions">
+    <div className="actions grid">
       <button className="pill glass hot" onClick={() => exportData().then(() => setLast(Date.now()), e => onError(e.message))}>Daten exportieren</button>
       <button className="pill glass" onClick={() => copyData().then(() => setMsg('JSON kopiert.'), () => onError('Kopieren nicht möglich – bitte die Datei nehmen.'))}>In Zwischenablage kopieren</button>
       <button className="pill glass" onClick={() => forClaude().then(async t => { await navigator.clipboard.writeText(t); setMsg(`Für Claude kopiert: ${(t.length / 1000).toFixed(0)} k Zeichen, etwa ${Math.round(t.length / 3.5 / 1000)} k Token. Jetzt in den Chat einfügen.`) }, () => onError('Kopieren nicht möglich.'))}>Für Claude kopieren</button>
       <button className="pill glass" onClick={() => claudeFile().catch(e => onError(e.message))}>Für Claude als JSON speichern</button>
       <label className="pill glass">Daten importieren (Datei)<input type="file" accept="application/json,.json" hidden onChange={e => load(e.target.files?.[0])} /></label>
     </div>
-    <textarea rows={2} placeholder="… oder JSON-Text hier einfügen" value={paste} onChange={e => setPaste(e.target.value)} />
+    <textarea className="field" rows={2} aria-label="JSON-Text" placeholder="… oder JSON-Text hier einfügen" value={paste} onChange={e => setPaste(e.target.value)} />
     {paste && !pending && <div className="actions"><button className="pill glass" onClick={() => check(paste)}>Text prüfen</button></div>}
     {pending && <>
       <p className="cap left">Gültige Sicherung vom {new Date(pending.at).toLocaleString('de-DE')} ({pending.playlists.length} Playlists). Was soll passieren?</p>
       <div className="actions">
-        <button className="pill glass hot" onClick={() => apply('replace')}>Ersetzen</button>
+        <button className="pill glass danger" onClick={() => apply('replace')}>Ersetzen</button>
         <button className="pill glass hot" onClick={() => apply('merge')}>Zusammenführen</button>
         <button className="pill glass" onClick={() => setPending(null)}>Abbrechen</button>
       </div>
@@ -422,7 +435,7 @@ function SoundStatus() {
   const all = st ? st.echt + st.schätzung + st.fehlt : 0
   return <section className="panel glass">
     <h2>Klangdaten</h2>
-    <p className="cap left">Tempo, Energie, Tanzbarkeit und Stimmung jedes Songs – damit vergleicht die App Songs nach echtem Klang. Quelle: ReccoBeats (kostenlos). Fehlende schätzt die KI; beim Abgleich sucht die App nach und nach andere Versionen mit echten Daten.</p>
+    <Info lead="Tempo, Energie, Tanzbarkeit und Stimmung – so vergleicht die App Songs nach echtem Klang.">Quelle: ReccoBeats (kostenlos). Fehlende schätzt die KI; beim Abgleich sucht die App nach und nach andere Versionen mit echten Daten.</Info>
     {st && <p className="cap left">{all ? `${st.echt} echt · ${st.schätzung} geschätzt · ${st.fehlt} offen (von ${all} Songs)` : 'Noch keine – kommt beim nächsten Abgleich.'}</p>}
     <p className="cap left"><b>Steckbriefe</b> (Genre, Sprache, Stimmung und Unterton je Song, einmalig von der KI, danach rechnen die Punkte ohne KI): {sty ? `${sty.done} von ${sty.all} Songs` : '…'}{sty && sty.done < sty.all ? ' – der Rest kommt bei den nächsten Abgleichen.' : ''}</p>
   </section>
@@ -438,6 +451,7 @@ function Manage({ items, excluded: ex0, noLearn: nl0, onChanged, onBack }: { ite
     onChanged()
   }
   return <div className="panels">
+    <Back label="Playlists" onClick={onBack} />
     <section className="panel glass">
       <h2>Playlists verwalten</h2>
       <p className="cap left"><b>Vorschlagen</b>: die App darf Songs in diese Playlist vorschlagen. <b>Lernen</b>: die Songs dieser Playlist dienen als Vorbild (Klang, Künstler, Trefferquote, Feinabstimmung). Sammel-Playlists am besten bei beidem abwählen, Zweck-Playlists mit gutem Inhalt nur bei „Vorschlagen“.</p>
@@ -447,14 +461,13 @@ function Manage({ items, excluded: ex0, noLearn: nl0, onChanged, onBack }: { ite
       {[...items].sort((a, b) => a.name.localeCompare(b.name)).map(p => {
         const own = p.ownedByMe || p.collaborative, sug = own && !excluded.has(p.id), learn = !noLearn.has(p.id)
         return <li key={p.id}><CoverRow image={p.image} title={p.name} accent={!sug || !learn}
-          sub={`${p.total} Songs · ${p.ownedByMe ? 'eigene' : p.owner}`}
+          sub={count(p.total, 'Song') + (p.ownedByMe ? '' : ` · ${p.owner}`)}
           extra={<span className="toggles">
-            {own ? <button className={'pill glass mini' + (sug ? ' hot' : '')} aria-pressed={sug} onClick={() => flip('ex', p.id, sug)}>{sug ? '✓ ' : ''}Vorschlagen</button>
+            {own ? <button className={'pill glass mini' + (sug ? ' hot' : '')} aria-pressed={sug} onClick={() => flip('ex', p.id, sug)}>{sug && <Icon n="check" />}Vorschlagen</button>
               : <span className="cap">fremd – nur Lernen</span>}
-            <button className={'pill glass mini' + (learn ? ' hot' : '')} aria-pressed={learn} onClick={() => flip('nl', p.id, learn)}>{learn ? '✓ ' : ''}Lernen</button>
+            <button className={'pill glass mini' + (learn ? ' hot' : '')} aria-pressed={learn} onClick={() => flip('nl', p.id, learn)}>{learn && <Icon n="check" />}Lernen</button>
           </span>} /></li>
       })}
     </ul>
-    <div className="actions center"><button className="pill glass" onClick={onBack}>Fertig</button></div>
   </div>
 }

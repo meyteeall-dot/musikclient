@@ -22,7 +22,7 @@ export function glassScroll(box: HTMLElement) {
 
   const down = (e: PointerEvent) => {
     moved = false
-    if ((e.target as Element).closest('input, textarea, select, .gs, .tabs')) return   // Regler und Felder behalten ihre Gesten
+    if ((e.target as Element).closest('input:not([type=checkbox]), textarea, select, .gs, .tabs, dialog')) return   // Regler und Felder behalten ihre Gesten
     drag = { id: e.pointerId, y0: e.clientY, s0: y, last: e.clientY, t: e.timeStamp }; v = 0
   }
   const move = (e: PointerEvent) => {
@@ -42,7 +42,7 @@ export function glassScroll(box: HTMLElement) {
     drag = null
   }
   const click = (e: MouseEvent) => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false } }   // Wischen ist kein Tippen
-  const wheel = (e: WheelEvent) => { e.preventDefault(); y = clamp(y + e.deltaY * (e.deltaMode ? 16 : 1)); v = 0 }
+  const wheel = (e: WheelEvent) => { if ((e.target as Element).closest('dialog')) return; e.preventDefault(); y = clamp(y + e.deltaY * (e.deltaMode ? 16 : 1)); v = 0 }
   // Browser scrollt selbst (z. B. Fokus auf ein Eingabefeld): in unser y übernehmen
   const native = () => { if (box.scrollTop) { y = clamp(y + box.scrollTop); box.scrollTop = 0 } }
 
