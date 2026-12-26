@@ -7,7 +7,7 @@ import { choose } from '../features/suggest'
 import { CoverRow } from './Cover'
 import { Bar, Icon } from './Kit'
 import { PickPlaylist } from './PickPlaylist'
-import { Preview } from './Preview'
+import { endPreview, Preview } from './Preview'
 import { showUndo } from './Undo'
 
 type Health = Awaited<ReturnType<typeof health>>
@@ -41,6 +41,7 @@ export function Fits({ p, hasTracks, own, onError, onChanged }: { p: Playlist; h
   const add = async (t: Track, to: Playlist, quiet = false) => {
     try {
       const undo = await choose(t, to, [], moving ? p : undefined)
+      endPreview(t.uri)
       setDone(d => new Set(d).add(key(t, to))); onChanged(); refresh()
       if (!quiet) showUndo(`„${t.name}“ → ${to.name}`, async () => { await undo(); setDone(d => { const n = new Set(d); n.delete(key(t, to)); return n }); onChanged(); refresh() })
     } catch (e) { err(e) }

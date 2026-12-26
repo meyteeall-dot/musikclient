@@ -39,5 +39,11 @@ const PROBE = '{"is_playing":true,"progress_ms":70000,"item":{"uri":"spotify:tra
   await p.waitForTimeout(17500)
   const restore = times.slice(b3).findIndex((t, i) => plays[b3 + i].includes('context_uri'))
   const race = restore >= 0 && times[b3 + restore] - t2 > 13000
-  console.log(JSON.stringify({ lastOk, noAuto, back, atEnd, race, restores: restores.length })); console.log('ok=' + (lastOk && noAuto && back && atEnd && race)); await b.close()
+  // 5) „Weiterlaufen“ noch während des Starts gedrückt: kein 15-s-Ende
+  const b4 = plays.length
+  await p.evaluate(async () => { const x = window.P.preview('spotify:track:abc', () => {}, .25); await new Promise(r => setTimeout(r, 300)); window.P.keepPreview(() => {}); await x })
+  await p.waitForTimeout(16500)
+  const early = plays.length === b4 + 1
+  await p.evaluate(() => window.P.stopPreview())
+  console.log(JSON.stringify({ early, lastOk, noAuto, back, atEnd, race, restores: restores.length })); console.log('ok=' + (lastOk && noAuto && back && atEnd && race && early)); await b.close()
 })()
