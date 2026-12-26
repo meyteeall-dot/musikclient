@@ -280,32 +280,29 @@ input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:8
 html:not(.gl) .row:active{transform:scale(.97)}
 .row{transition:transform .5s var(--spring)}
 
-/* Eckiger, aber weiche Ecken: Formen nähern sich dem Rechteck (größere Flächen ~20 px, kleine ~12–16 px) */
-.panel{border-radius:22px}
-.panel.error{border-radius:16px}
-.row{border-radius:20px}
-.cover{border-radius:10px}   /* Zeile 20 − Rand 12 ≈ 8–10 */
-.player .cover{border-radius:18px}
-.field{border-radius:16px}
-.pill{border-radius:16px}
-.pill.mini{border-radius:12px}
-.outlier .pill{border-radius:14px}
-.iconbtn{border-radius:16px}
-.swatch{border-radius:12px}
-.gs-track{border-radius:14px}
-.gs-thumb{border-radius:9px}
-.never,.sugg-head .never{border-radius:14px}
-.tracks li button.where{border-radius:12px}
-.stats div{border-radius:14px}
-.bubble{border-radius:16px}
-.undo{border-radius:18px}
-.tabs{border-radius:24px}
-.ind{border-radius:17px}
-.tab{border-radius:17px}
-.top .tools .iconbtn{border-radius:16px}
-.readout{border-radius:16px}
-.tabs{border-radius:20px}
-.ind,.tab{border-radius:15px}
+/* Mittelweg zwischen eckig und rund: innere Ecken folgen den äußeren (außen minus Abstand) */
+.panel{border-radius:28px}
+.panel.error{border-radius:20px}
+.row{border-radius:26px}
+.cover{border-radius:14px}
+.player .cover{border-radius:24px}
+.field{border-radius:20px}
+.pill{border-radius:21px}
+.pill.mini{border-radius:17px}
+.outlier .pill{border-radius:19px}
+.iconbtn{border-radius:20px}
+.swatch{border-radius:14px}
+.gs-track{border-radius:17px}
+.gs-thumb{border-radius:12px}
+.never,.sugg-head .never{border-radius:18px}
+.tracks li button.where{border-radius:17px}
+.stats div{border-radius:18px}
+.bubble{border-radius:20px}
+.undo{border-radius:24px}
+.top .tools .iconbtn{border-radius:20px}
+.readout{border-radius:21px}
+.tabs{border-radius:26px}
+.ind,.tab{border-radius:20px}
 
 /* Fettere, markantere Schrift: Fließtext kräftiger (600), Titel und Knöpfe in der Display-Schrift (Sora) */
 body{font-weight:600}
