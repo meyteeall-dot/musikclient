@@ -49,12 +49,18 @@ export const onFrame = (f: (dt: number) => void) => { hooks.add(f); return () =>
 let render: ((now: number) => void) | null = null, lastT = 0
 function tick(now: number) {
   const dt = Math.min(.05, (now - lastT) / 1000 || .016); lastT = now
+  if (!RM) {   // sanft gedämpft: einmal weich nachschwingen, kein Zittern
+    const goal = Math.max(-14, Math.min(14, flow.v * .011)), d = Math.min(.033, Math.max(.001, dt))
+    sag.v += (150 * (goal - sag.y) - 13 * sag.v) * d; sag.y += sag.v * d
+  }
+  flow.shift = Math.abs(sag.y) < .1 ? 0 : sag.y * .8
   hooks.forEach(f => f(dt)); render?.(now)
   requestAnimationFrame(tick)
 }
 
-/** Scrollgeschwindigkeit (px/s, positiv = Inhalt wandert nach oben): das Glas hängt dem Inhalt hinterher und schwappt nach (scroll.ts setzt sie). */
-export const flow = { v: 0 }
+/** Scrollgeschwindigkeit (px/s, positiv = Inhalt wandert nach oben): das Glas hängt dem Inhalt hinterher und schwappt nach (scroll.ts setzt sie).
+    y = Scrollstand. shift = Versatz des ganzen Inhalts beim Schwappen: einmal am Scrollbereich statt an jeder Zeile, sonst malt der Browser alle Texte neu. */
+export const flow = { v: 0, y: 0, shift: 0 }
 // Eine gemeinsame Feder für alle Gläser im Scrollbereich: sie schwappen im selben Takt, statt jedes für sich
 const sag = { y: 0, v: 0 }
 
@@ -137,19 +143,32 @@ export function initGlass(cv: HTMLCanvasElement) {
   const U = pLens.u, UB = pBg.u, UC = pCov.u, US = pSh.u
 
   // Cover-Texturen je Bild-URL. Klappt das Laden nicht (CORS), bleibt das normale <img> sichtbar.
-  // shortcut: Texturen werden nie freigegeben; erst bei sehr vielen verschiedenen Covers (lange Suchsitzungen) aufräumen.
-  const covers = new Map<string, { t: WebGLTexture | null; w: number; h: number; ok: boolean | null }>()
-  function coverTex(url: string) {
-    let e = covers.get(url)
+  // Zeilen bekommen eine kleine Textur (192 px), nur das große Player-Cover die volle; die am längsten ungenutzten fliegen raus.
+  const covers = new Map<string, { t: WebGLTexture | null; w: number; h: number; ok: boolean | null; used: number }>()
+  function coverTex(url: string, big: boolean) {
+    const key = (big ? 'L' : 'S') + url
+    let e = covers.get(key)
     if (!e) {
-      const c = e = { t: null as WebGLTexture | null, w: 1, h: 1, ok: null as boolean | null }
-      covers.set(url, c)
+      if (covers.size >= 80) {
+        const [k, old] = [...covers].reduce((a, b) => b[1].used < a[1].used ? b : a)
+        if (old.used < frame - 1) { gl!.deleteTexture(old.t); covers.delete(k); old.ok = false }
+      }
+      const c = e = { t: null as WebGLTexture | null, w: 1, h: 1, ok: null as boolean | null, used: frame }
+      covers.set(key, c)
       const im = new Image(); im.crossOrigin = 'anonymous'
-      im.onload = () => {
+      im.onload = async () => {
         try {
+          await im.decode()   // Entpacken neben dem Bild-Takt statt mittendrin
+          if (covers.get(key) !== c) return   // inzwischen aussortiert
+          let img: TexImageSource = im
+          if (!big) {
+            const cv = document.createElement('canvas'), f = Math.min(1, 192 / Math.min(im.naturalWidth, im.naturalHeight))
+            cv.width = Math.round(im.naturalWidth * f); cv.height = Math.round(im.naturalHeight * f)
+            cv.getContext('2d')!.drawImage(im, 0, 0, cv.width, cv.height); img = cv
+          }
           const t = gl!.createTexture()!
           gl!.bindTexture(gl!.TEXTURE_2D, t)
-          gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, im)
+          gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, img)
           gl!.generateMipmap(gl!.TEXTURE_2D)   // großes Bild klein gezeichnet: ohne Mipmaps flimmert es
           gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MIN_FILTER, gl!.LINEAR_MIPMAP_LINEAR)
           gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_S, gl!.CLAMP_TO_EDGE)
@@ -160,7 +179,19 @@ export function initGlass(cv: HTMLCanvasElement) {
       im.onerror = () => { c.ok = false }
       im.src = url
     }
+    e.used = frame
     return e
+  }
+
+  /* Lage eines Elements, oder null, wenn es sicher weit weg ist. Weit entfernte messen wir erst wieder, wenn genug
+     gescrollt wurde – spätestens alle 8 Bilder, falls sich das Layout geändert hat. So kosten lange Listen kaum mehr als kurze. */
+  const far = new WeakMap<Element, { y: number; d: number; f: number }>()
+  function near(el: Element) {
+    const m = far.get(el)
+    if (m && frame < m.f && Math.abs(flow.y - m.y) < m.d) return null
+    const r = el.getBoundingClientRect(), d = Math.max(-r.bottom, r.top - h) - h
+    if (d > 0) far.set(el, { y: flow.y, d, f: frame + 8 }); else if (m) far.delete(el)
+    return d > 0 ? null : r
   }
 
   // Zwei Bilder im Wechsel: jede Glas-Ebene bricht das Bild mit allen Ebenen darunter (Knopf auf Karte, Leiste über Liste)
@@ -212,7 +243,7 @@ export function initGlass(cv: HTMLCanvasElement) {
   let tB = T.bg, tA = tB, tF = 1, lightV = T.light; const glow = T.glow.slice()
   const NR = new Float32Array(32), NJ = new Float32Array(32), NQ = new Float32Array(32), NG = new Float32Array(32), NS = new Float32Array(8)
 
-  let cap = 2, slow = 0   // zu langsames Gerät: Auflösung des Glases stufenweise senken statt ruckeln
+  let cap = 1.5, slow = 0   // 1,5 sieht im Glas aus wie 2 und spart 44 % der Pixel (Schrift ist DOM und bleibt scharf); zu langsames Gerät: Auflösung des Glases stufenweise senken statt ruckeln
   function size() {
     const nd = Math.min(devicePixelRatio || 1, cap)
     const cw = cv.clientWidth, ch = cv.clientHeight
@@ -252,7 +283,7 @@ export function initGlass(cv: HTMLCanvasElement) {
     L.vy += (k * (ty - L.dy) - c * L.vy) * dt; L.dy += L.vy * dt
     L.sv += (300 * ((held && (!L.big || L.fixed) ? 1 : 0) - L.s) - 6.5 * L.sv) * dt; L.s += L.sv * dt
     if (L.follow) {   // Inhalt schwimmt ein Stück mit
-      const fx = L.dx * .45, fy = L.dy * .45 + L.sag * .8
+      const fx = L.dx * .45, fy = L.dy * .45
       if (Math.abs(fx - L.cdx) > .1 || Math.abs(fy - L.cdy) > .1) {
         L.cdx = Math.abs(fx) < .1 ? 0 : fx; L.cdy = Math.abs(fy) < .1 ? 0 : fy
         L.el.style.setProperty('--dx', L.cdx.toFixed(1) + 'px'); L.el.style.setProperty('--dy', L.cdy.toFixed(1) + 'px')
@@ -268,7 +299,7 @@ export function initGlass(cv: HTMLCanvasElement) {
   function draw(now: number) {
     const ms = now - last
     if (ms < 200) slow = slow * .97 + ms * .03
-    if (slow > 26 && cap > 1.25 && frame > 120) { cap = cap > 1.5 ? 1.5 : 1.25; slow = 16 }
+    if (slow > 18.5 && cap > 1 && frame > 120) { cap = cap > 1.25 ? 1.25 : 1; slow = 16 }   // 60 Bilder/s = 16,7 ms
     size(); frame++
     const dt = RM ? 1 : Math.min(.033, Math.max(.001, (now - last) / 1000 || .016)); last = now
     gx += (PX.x - gx) * .05; gy += (PX.y - gy) * .05
@@ -293,17 +324,11 @@ export function initGlass(cv: HTMLCanvasElement) {
     }
     const dlg = document.querySelector('dialog[open]')
 
-    if (!RM) {   // sanft gedämpft: einmal weich nachschwingen, kein Zittern
-      const goal = Math.max(-14, Math.min(14, flow.v * .011))
-      sag.v += (150 * (goal - sag.y) - 13 * sag.v) * dt; sag.y += sag.v * dt
-    }
-
     // 1) alle sichtbaren Gläser einsammeln und ihre Federn rechnen, nach Ebenen sortiert
     const levels: Item[][] = []
     for (const el of document.querySelectorAll<HTMLElement>('.glass, .ind')) {
-      if (hidden(el)) continue
-      let r = el.getBoundingClientRect()
-      if (r.width < 2 || r.height < 2 || r.bottom < -40 || r.top > h + 40 || r.right < -40 || r.left > w + 40) continue
+      let r = near(el)
+      if (!r || r.width < 2 || r.height < 2 || r.bottom < -40 || r.top > h + 40 || r.right < -40 || r.left > w + 40 || hidden(el)) continue
       const L = lensOf(el), pl = L.par && lensOf(L.par), clip = clipFor(el)
       if (L.seen !== frame - 1) {   // neu sichtbar: weich einblenden
         L.a = 0; L.out = 0; L.pcx = r.left + r.width / 2; L.v = 0
@@ -317,13 +342,13 @@ export function initGlass(cv: HTMLCanvasElement) {
         r = new DOMRect(m(f.left, r.left), m(f.top, r.top), m(f.width, r.width), m(f.height, r.height))
         if (t >= 1) L.from = null
       }
-      let hw = r.width / 2, hh = r.height / 2; const cx = r.left + hw, cy = r.top + hh
+      let hw = r.width / 2, hh = r.height / 2; const cx = r.left + hw, cy = r.top + hh - (clip && !L.lv ? flow.shift : 0)   // die Linse schwappt selbst (sag), der Versatz gilt nur dem Inhalt
       if (el.className === 'ind') {   // Tab-Linse zieht sich beim Wechseln wie ein Tropfen in die Länge
         L.v += ((cx - L.pcx) / dt - L.v) * .4; L.pcx = cx
         const st = RM ? 0 : Math.min(26, Math.abs(L.v) * .03); hw += st; hh -= st * .22
       }
       if (L.pend && performance.now() - L.pend.at > 110) { L.grab = L.pend.id; L.pend = null }   // Finger ruht: jetzt festhalten
-      L.sag = clip && !L.lv ? sag.y * (L.fixed || L.big || hh > 90 ? .5 : 1) : pl ? pl.sag * .8 : 0   // Knöpfe auf einer Karte gehen mit ihr mit
+      L.sag = clip && !L.lv ? sag.y * (hh > 90 ? .5 : 1) : 0   // Knöpfe auf einer Karte wandern mit dem Inhalt
       if (!RM) physics(L, hw, hh, cx, cy, dt)
       const S = 1 + (L.fixed ? .03 : .09) * L.s, rad = Math.min(radius(L, r.width, r.height) * SQ, hw, hh)
       const bev = Math.max(7, Math.min(17, Math.min(hw, hh) * .5, rad * .6) * L.thick)   // schmaler als die Eckenrundung, sonst entstehen Gehrungen wie am Bilderrahmen
@@ -335,17 +360,19 @@ export function initGlass(cv: HTMLCanvasElement) {
     // 2) Cover nach der Ebene ihres Glases: sie liegen direkt unter ihm und werden von ihm gebrochen
     const covs: HTMLElement[][] = []
     for (const el of document.querySelectorAll<HTMLElement>('.cover[data-src]')) {
-      const e = coverTex(el.dataset.src!)
+      const r = near(el)
+      if (!r || r.width < 2 || r.bottom < -h || r.top > 2 * h) continue   // erst laden, wenn das Cover höchstens einen Bildschirm entfernt ist
+      const e = coverTex(el.dataset.src!, r.width > 120)
       if (e.ok === false) { el.dataset.gl = '0'; continue }
-      if (!e.t || hidden(el)) continue
+      if (!e.t) { delete el.dataset.gl; continue }
+      if (r.bottom < 0 || r.top > h || hidden(el)) continue
       const g = el.closest<HTMLElement>('.glass'); (covs[g ? lensOf(g).lv : 0] ??= []).push(el)
     }
     const drawCovers = (list: HTMLElement[]) => {
       gl!.useProgram(pCov!.p)
       gl!.uniform2f(UC.uRes, cv.width, cv.height); gl!.uniform1f(UC.uM, 0); gl!.uniform1f(UC.uDpr, dpr); gl!.uniform1i(UC.uImg, 0)
       for (const el of list) {
-        const e = coverTex(el.dataset.src!), r = el.getBoundingClientRect()
-        if (r.width < 2 || r.bottom < 0 || r.top > h) continue
+        const r = el.getBoundingClientRect(), e = coverTex(el.dataset.src!, r.width > 120)
         const box = r.width / r.height, img = e.w / e.h
         const glass = el.closest<HTMLElement>('.glass'), gL = glass && lensOf(glass), gp = gL?.par && lensOf(gL.par)
         const a = gL ? gL.a * (1 - Math.max(gL.out, gp ? gp.out : 0)) : 1   // blendet mit seinem Glas ein und aus

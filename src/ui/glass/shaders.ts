@@ -225,6 +225,7 @@ vec3 bgAt(vec2 p){ return texture(uBg, vec2(p.x / uRes.x, 1. - p.y / uRes.y)).rg
 // Spektrum: Gewicht einer Wellenlänge t (0 = Rot … 1 = Violett) je Farbkanal; 7 Stützstellen addieren sich zu Weiß
 vec3 spec(float t){ return clamp(1.5 - abs(t - vec3(.1, .45, .8)) * 4., 0., 1.); }
 const int NW = 7;
+const vec3 SPW = vec3(2.5667, 3., 2.9667);   // Summe von spec über die 7 Stützstellen
 vec2 bend(vec3 N, float ior, float T, float lim){
   vec3 r = refract(vec3(0., 0., -1.), N, 1. / ior);
   vec2 off = r.xy / max(-r.z, .2) * T;
@@ -237,10 +238,11 @@ void main(){
   float d0 = box(vP);
   if (d0 > 3. * uDpr) discard;
   // Jeder Bildpunkt gehört dem nächsten Glas, sonst würde die Brücke doppelt gezeichnet (Toleranz gegen Löcher bei Gleichstand)
-  float own = sdN(vP, uSelf), dmin = own;
-  for (int i = 0; i < uNN; i++){ if (i == uSelf) continue; float e = sdN(vP, i); dmin = min(dmin, e); if (e < own - .05) discard; }
+  float own = uNN > 1 ? sdN(vP, uSelf) : d0, dmin = own;
+  if (uNN > 1) for (int i = 0; i < uNN; i++){ if (i == uSelf) continue; float e = sdN(vP, i); dmin = min(dmin, e); if (e < own - .05) discard; }
   float bf = smoothstep(0., 3. * uDpr, dmin - d0);   // 1 im Hals der Brücke, 0 im Tropfen selbst
-  vec2 g = vec2(box(vP + vec2(1., 0.)) - box(vP - vec2(1., 0.)), box(vP + vec2(0., 1.)) - box(vP - vec2(0., 1.))) * .5;
+  vec2 g = vec2(0., -1.);   // tief im Inneren ist die Fläche eben: Randrichtung egal, vier Formberechnungen gespart
+  if (uNN > 1 || d0 > -1.6 * uNQ[0].w) g = vec2(box(vP + vec2(1., 0.)) - box(vP - vec2(1., 0.)), box(vP + vec2(0., 1.)) - box(vP - vec2(0., 1.))) * .5;
   float gm = max(length(g), .05), d = d0 / gm;   // echte Distanz trotz Dehnung
   float cov = 1. - smoothstep(-.8, .8, d);
   if (cov <= 0.) discard;
@@ -248,7 +250,7 @@ void main(){
   // Wölbung und Kantenbreite über alle beteiligten Gläser gemischt: keine Naht in der Brücke
   vec2 dome = vec2(0.); float B = 0., ws = 0.;
   for (int i = 0; i < uNN; i++){
-    float w = exp(-max(sdN(vP, i), 0.) / (12. * uDpr)) + 1e-4;
+    float w = uNN > 1 ? exp(-max(sdN(vP, i), 0.) / (12. * uDpr)) + 1e-4 : 1.;
     dome += restN(vP, i) / max(uNR[i].z, uNR[i].w) * w; B += uNQ[i].w * w; ws += w;
   }
   dome *= .22 * (1. + 1.4 * uMat.y) / ws; B *= (1. - .3 * uMat.y) / ws;
@@ -268,8 +270,6 @@ void main(){
   float T = B * 1.6 * (1. - .5 * bf) * uGlass.x * (1. - .9 * cm), lim = B * 2.6;   // im Hals weichere Brechung; Regler Lichtbrechung
   // Spektrale Dispersion: jede Wellenlänge bricht anders (Rot schwach, Violett stark). Auf gleichmäßigen Flächen
   // ergeben sie zusammen wieder Weiß, an Kanten im Bild fächern sie zum Regenbogen auf.
-  vec3 SPW = vec3(0.);
-  for (int i = 0; i < NW; i++) SPW += spec(float(i) / float(NW - 1));
   vec3 refr;
   vec2 o0 = bend(N, 1.34, T, lim), o1 = bend(N, 1.72, T, lim);
   // Fächer höchstens 8 px breit: sonst werden die 7 Wellenlängen zu 7 versetzten Kopien (Treppenstufen) statt Verlauf
@@ -278,7 +278,9 @@ void main(){
   float corner = smoothstep(.25, .95, 2. * abs(n2.x * n2.y));
   od *= uGlass.z * (1. - cm) * mix(.5, 1., corner);   // Regler Regenbogen; über dem Cover keine Farbsäume
   o0 = oc - od; o1 = oc + od;
-  if (length(o1 - o0) < .75){ refr = bgAt(vP + (o0 + o1) * .5); }   // innen: Farben fallen zusammen, eine Abtastung reicht
+  float fan = length(o1 - o0);
+  if (fan < .75){ refr = bgAt(vP + (o0 + o1) * .5); }   // innen: Farben fallen zusammen, eine Abtastung reicht
+  else if (fan < 3.5) refr = vec3(bgAt(vP + mix(o0, o1, .1)).r, bgAt(vP + mix(o0, o1, .45)).g, bgAt(vP + mix(o0, o1, .8)).b);   // schmaler Saum: je Farbkanal eine Abtastung genügt
   else {
     refr = vec3(0.);
     for (int i = 0; i < NW; i++){ float t = float(i) / float(NW - 1); refr += bgAt(vP + mix(o0, o1, t)) * spec(t); }
@@ -298,23 +300,27 @@ void main(){
   float yy = clamp((vP.y - uR.y) / uR.w, -1., 1.) * .5 + .5;
   vec3 deep = refr * mix(1.12, uMat.w, smoothstep(.35, 1., x)) * mix(1., .5, smoothstep(.45, 1., l) * smoothstep(.35, 1., x)) * mix(1.1, .84, yy);
   refr = mix(mix(deep, mix(refr, vec3(1.), .34 - .14 * yy), uLight), refr, ce);   // über dem Cover bleibt das Bild, wie es ist
-  if (uCov.z > 0.){   // Farbe des Covers strahlt in sein Glas
+  float cd = length(max(abs(vP - uCov.xy) - uCov.zw, 0.)), glow = uCov.z > 0. ? .5 * exp(-cd / (uCov.z * 1.5)) * (1. - ce) : 0.;
+  if (glow > .004){   // Farbe des Covers strahlt in sein Glas
     vec2 h = uCov.zw * vec2(.5, .4);
     vec3 cc = (bgAt(uCov.xy + h) + bgAt(uCov.xy - h) + bgAt(uCov.xy + h * vec2(-1., 1.))) / 3.;
-    float cd = length(max(abs(vP - uCov.xy) - uCov.zw, 0.));
-    refr = mix(refr, mix(cc * .8, mix(cc, vec3(1.), .5), uLight), .5 * exp(-cd / (uCov.z * 1.5)) * (1. - ce));
+    refr = mix(refr, mix(cc * .8, mix(cc, vec3(1.), .5), uLight), glow);
   }
   refr = mix(refr, uTC * (.98 + .2 * l) * mix(1.1, .9, yy), uMat.x * (1. - ce));   // farbiges Glas (Hauptknopf, Auswahl, Warnung)
 
   vec2 L = normalize(uLp.xy - mix(uR.xy, vP, .35));   // je nach Lage auf dem Schirm fällt das Licht anders ein
   float up = max(dot(n2, L), 0.), dn = max(dot(n2, -L), 0.), gl = uGlass.w * uMat.z;
   float F = pow(1. - N.z, 3.);
-  vec3 refl = bgAt(vP + n2 * (B * 2.2 + depth)) * mix(1.15, .97, uLight) + vec3(.5, .55, .65) * up * .5 * (1. - uLight);
-  vec3 col = mix(refr, refl, min(1., F * mix(.7, .5, uLight) * (.6 + .4 * up) * (1. - .9 * bf) * gl * (1. - cm)));   // Rand zur Lichtseite am hellsten
+  vec3 col = refr;
+  float fm = min(1., F * mix(.7, .5, uLight) * (.6 + .4 * up) * (1. - .9 * bf) * gl * (1. - cm));   // Rand zur Lichtseite am hellsten
+  if (fm > .004){
+    vec3 refl = bgAt(vP + n2 * (B * 2.2 + depth)) * mix(1.15, .97, uLight) + vec3(.5, .55, .65) * up * .5 * (1. - uLight);
+    col = mix(refr, refl, fm);
+  }
   col *= 1. - .16 * pow(dn, 1.2) * (1. - smoothstep(.0, .32, x)) * (1. - uLight) * (1. - cm);   // dunkler Innenrand gegenüber dem Licht
 
   vec3 ring = vec3(0.);
-  for (int i = 0; i < NW; i++){
+  if (x < .4) for (int i = 0; i < NW; i++){   // nur am Rand sichtbar: die große Innenfläche spart sich die Schleife
     float t = float(i) / float(NW - 1), xs = x + (t - .5) * .1 * mix(.5, 1., corner);
     ring += spec(t) * smoothstep(.0, .08, xs) * (1. - smoothstep(.1, .3, xs));
   }
@@ -327,7 +333,7 @@ void main(){
   float sh = (fract((vP.x * .55 + vP.y) / uRes.y * .8 - uLp.z) - .5) * 9.;   // Glanzstreifen steht im Raum: Karten gleiten beim Scrollen hindurch
   col += .075 * exp(-sh * sh) * gl * smoothstep(0., .5, x) * (1. - cm);
 
-  for (int i = 0; i < uNN; i++){   // Leuchten fließt auch durch die Brücke ins Nachbarglas
+  for (int i = 0; i < uNN; i++) if (uNG[i].z > .002){   // Leuchten fließt auch durch die Brücke ins Nachbarglas
     float gd = length(vP - uNG[i].xy) / max(uNR[i].z, uNR[i].w);
     col += uGlowC * uNG[i].z * (exp(-gd * gd * 3.) * 1.1 + .15 * (1. - smoothstep(-12. * uDpr, 12. * uDpr, sdN(vP, i))));
   }

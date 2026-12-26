@@ -17,7 +17,9 @@ export function glassScroll(box: HTMLElement) {
       if (Math.abs(y - clamp(y)) < .3 && !v) y = clamp(y)
     }
     flow.v += ((y - prevY) / Math.max(dt, .001) - flow.v) * .35; prevY = y   // geglättete Scrollgeschwindigkeit fürs Nachschwappen
-    if (y !== shown) { inner.style.transform = `translate3d(0,${-y}px,0)`; shown = y }
+    flow.y = y
+    const at = flow.shift - y
+    if (at !== shown) { inner.style.transform = `translate3d(0,${at}px,0)`; shown = at }
   })
 
   const down = (e: PointerEvent) => {
