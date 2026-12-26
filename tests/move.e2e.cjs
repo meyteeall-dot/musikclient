@@ -2,7 +2,6 @@
 const { chromium } = require('playwright')
 ;(async () => {
   const b = await chromium.launch(), p = await b.newPage(), calls = []
-  let dialogs = 0; p.on('dialog', d => { dialogs++; d.dismiss() })
   p.on('pageerror', e => console.log('PAGEERR', e.message))
   await p.route(/^https:\/\/api\.spotify\.com\/.*/, r => { calls.push(r.request().method() + ' ' + new URL(r.request().url()).pathname); r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }) })
   await p.goto('http://localhost:5173/musikclient/')
@@ -24,11 +23,13 @@ const { chromium } = require('playwright')
     out.moved = [await n('Q'), await n('M'), await o.getDaily(), (await progress(Q)).sorted]
     await undo()                                       // rückgängig
     out.undone = [await n('Q'), await n('M'), await o.getDaily(), (await d.getAll('choices')).length]
+    let dialogs = 0; const iv = setInterval(() => { const x = document.querySelector('dialog[open] button[type=button]'); if (x) { dialogs++; x.click() } }, 50)   // Glas-Dialog abbrechen
     try { await choose((await d.get('tracks', 'Q')).tracks[0], M, [], Q); out.dupe = 'kein Abbruch' } catch (e) { out.dupe = e.message }   // andere Version: Dialog → Abbruch
+    clearInterval(iv); out.dialogs = dialogs
     out.afterDupe = await n('Q')
     return out
   })
   console.log(JSON.stringify(r), calls.join(' | ')); 
-  const ok = r.p0.sorted === 0 && r.moved[0] === 's1,s3' && r.moved[1] === 'm1,s2' && r.moved[2] === 1 && r.moved[3] === 0 && r.undone[0] === 's1,s3,s2' && r.undone[1] === 'm1' && r.undone[2] === 0 && r.undone[3] === 0 && r.dupe === 'Nicht hinzugefügt.' && dialogs === 1 && r.afterDupe === 's1,s3,s2' && calls.includes('DELETE /v1/playlists/Q/items')
+  const ok = r.p0.sorted === 0 && r.moved[0] === 's1,s3' && r.moved[1] === 'm1,s2' && r.moved[2] === 1 && r.moved[3] === 0 && r.undone[0] === 's1,s3,s2' && r.undone[1] === 'm1' && r.undone[2] === 0 && r.undone[3] === 0 && r.dupe === 'Nicht hinzugefügt.' && r.dialogs === 1 && r.afterDupe === 's1,s3,s2' && calls.includes('DELETE /v1/playlists/Q/items')
   console.log('ok=' + ok); await b.close()
 })()

@@ -1,4 +1,4 @@
-// Start: npx vite --port 5173, dann: node tests/preview2.e2e.cjs (dauert ~60 s). Erwartet: ok=true
+// Start: npx vite --port 5173, dann: node tests/preview2.e2e.cjs (dauert ~2 min). Erwartet: ok=true
 // 1) Probe 2 direkt nach Probe 1: danach kommt die echte Musik zurück, nicht der Probe-Song
 // 2) „Weiterlaufen“: kein automatisches Ende; Stopp bringt die Musik zurück
 const { chromium } = require('playwright')

@@ -17,10 +17,10 @@ export const THEMES = {
 export type ThemeId = keyof typeof THEMES
 
 export const GLASS_SLIDERS = [
-  { k: 'refr',  name: 'Lichtbrechung', def: 50, map: (v: number) => v / 50 },
-  { k: 'frost', name: 'Milchglas',     def: 25, map: (v: number) => v / 100 },
-  { k: 'disp',  name: 'Regenbogen',    def: 50, map: (v: number) => v / 50 },
-  { k: 'gloss', name: 'Glanz',         def: 50, map: (v: number) => v / 50 },
+  { k: 'refr',  name: 'Lichtbrechung', def: 100, map: (v: number) => v / 50 },
+  { k: 'frost', name: 'Milchglas',     def: 0,  map: (v: number) => v / 100 },
+  { k: 'disp',  name: 'Regenbogen',    def: 100, map: (v: number) => v / 50 },
+  { k: 'gloss', name: 'Glanz',         def: 100, map: (v: number) => v / 50 },
   { k: 'tint',  name: 'Färbung',       def: 0,  map: (v: number) => v / 100 },
 ] as const
 export type GlassKey = typeof GLASS_SLIDERS[number]['k']
@@ -67,7 +67,7 @@ const radiusOf = (el: Element) => { let r = radii.get(el); if (r == null) radii.
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches
 const FIXED = '[data-fixed], .gs-track, .seg'   // verformbar, aber wandert nicht mit dem Finger
 const BAR = '.top, .dock > *'             // Leisten über dem Inhalt: brechen, was darunter durchgleitet
-const SQ = 1.6                            // Superellipsen-Ecke braucht mehr Radius, um gleich rund zu wirken
+const SQ = 1.95                           // Superellipsen-Ecke braucht mehr Radius, um gleich rund zu wirken
 const BIG = '[data-big]'                  // große Flächen: Spur hinter dem Finger statt Dehnen
 
 interface Lens {
@@ -85,7 +85,7 @@ function lensOf(el: HTMLElement): Lens {
   if (!L) {
     const par = el.parentElement?.closest<HTMLElement>('.glass') ?? null
     lenses.set(el, L = {
-    par, lv: par ? lensOf(par).lv + 1 : el.matches('dialog') ? 2 : el.matches(BAR) ? 1 : 0,
+    par, lv: par ? lensOf(par).lv + 1 : el.matches('dialog') ? 5 : el.matches(BAR) ? 3 : 0,
     thick: el.matches('.pill, .iconbtn, .seg-b, .ind') ? .75 : el.matches('.row, .seg, .gs-track') ? 1 : 1.35,
     sag: 0, tap: 0, out: 0, from: null, t0: 0, pcx: 0, v: 0,
     el, r: null, fixed: el.matches(FIXED), big: el.matches(BIG), follow: !el.matches(`${BIG}, .ind, .gs-track`), a: 0,
@@ -326,7 +326,7 @@ export function initGlass(cv: HTMLCanvasElement) {
       L.sag = clip && !L.lv ? sag.y * (L.fixed || L.big || hh > 90 ? .5 : 1) : pl ? pl.sag * .8 : 0   // Knöpfe auf einer Karte gehen mit ihr mit
       if (!RM) physics(L, hw, hh, cx, cy, dt)
       const S = 1 + (L.fixed ? .03 : .09) * L.s, rad = Math.min(radius(L, r.width, r.height) * SQ, hw, hh)
-      const bev = Math.max(7, Math.min(46, Math.min(hw, hh) * .62, rad) * L.thick)
+      const bev = Math.max(7, Math.min(17, Math.min(hw, hh) * .5, rad * .6) * L.thick)   // schmaler als die Eckenrundung, sonst entstehen Gehrungen wie am Bilderrahmen
       const off = (el as HTMLButtonElement).disabled || el.dataset.dim
       const a = L.a * L.a * (3 - 2 * L.a) * (1 - Math.max(L.out, pl ? pl.out : 0)) * (off ? .4 : 1) * (dlg && !dlg.contains(el) ? .45 : 1)
       ;(levels[L.lv] ??= []).push({ el, L, hw, hh, cx, cy, rad, bev, S, ext: Math.hypot(L.dx, L.dy) + Math.abs(L.sag) + Math.max(hw, hh) * Math.abs(S - 1), a, clip, thin: el.matches('.pill, .iconbtn') })
@@ -376,12 +376,12 @@ export function initGlass(cv: HTMLCanvasElement) {
     const shadow = (x: Item) => {
       const blur = (x.thin ? 9 : x.L.thick > 1 ? 24 : 17), vx = x.cx - lx, vy = x.cy - ly, n = Math.hypot(vx, vy) || 1, o = blur * .55
       gl!.uniform4f(US.uR, x.cx * dpr, (x.cy + x.L.sag * .6) * dpr, x.hw * dpr, x.hh * dpr); gl!.uniform1f(US.uM, (blur * 2) * dpr)
-      gl!.uniform1f(US.uRad, x.rad * .7 * dpr); gl!.uniform1f(US.uBlur, blur * dpr); gl!.uniform1f(US.uA, x.a * (.5 - .3 * lightV))
+      gl!.uniform1f(US.uRad, x.rad * .6 * dpr); gl!.uniform1f(US.uBlur, blur * dpr); gl!.uniform1f(US.uA, x.a * (.5 - .3 * lightV))
       gl!.uniform2f(US.uOff, vx / n * o * dpr, vy / n * o * dpr); gl!.uniform4fv(US.uClip, clipOf(x.clip))
       gl!.drawArrays(gl!.TRIANGLES, 0, 6)
     }
     const lens = (x: Item, all: Item[]) => {
-      const { el, L, hw, hh, cx, cy } = x
+      const { el, L, hw, hh, cx, cy } = x, off = (el as HTMLButtonElement).disabled
       L.g = el.classList.contains('down') ? 1 : L.g * .94
       // Verschmelzen: nur Knöpfe in Bewegung mit direkten Nachbarn (in Ruhe kostet es nichts)
       const near = x.thin && !RM ? all.filter(y => y !== x && y.thin && Math.abs(y.cx - cx) - y.hw - hw < 16 && Math.abs(y.cy - cy) - y.hh - hh < 16 && (moving(x) || moving(y))).slice(0, 7) : []
@@ -401,9 +401,9 @@ export function initGlass(cv: HTMLCanvasElement) {
       const age = (performance.now() - L.tap) / 1000, wave = L.tap && age < 1.1 && !RM ? .42 * Math.exp(-age * 3.4) : 0   // Welle läuft vom Finger aus
       const press = Math.max(0, Math.min(1, L.s)) * (L.grab !== null ? 1 : 0)
       gl!.uniform4f(U.uW, L.ax * dpr, L.ay * dpr, age * 380 * dpr, wave)
-      gl!.uniform4f(U.uGlass, G.refr * (1 + .5 * press), G.frost, G.disp, G.gloss)
+      gl!.uniform4f(U.uGlass, G.refr * (1 + .5 * press), Math.min(1, G.frost * (L.lv === 3 || el === dlg ? 2 : 1)), G.disp, G.gloss)
       gl!.uniform1f(U.uTint, G.tint)
-      gl!.uniform4f(U.uMat, full ? .86 : red ? .42 : el.hasAttribute('data-accent') ? .26 : 0, press, x.thin && !full ? .6 : 1, x.thin ? .92 : .66)
+      gl!.uniform4f(U.uMat, off ? 0 : full ? .9 : red ? .42 : el.hasAttribute('data-accent') ? .26 : 0, press, x.thin && !full ? .8 : 1, x.thin ? 1 : L.lv === 3 ? .6 : el === dlg ? .4 : .8)
       if (red) gl!.uniform3f(U.uTC, RED[0], RED[1], RED[2]); else gl!.uniform3f(U.uTC, glow[0], glow[1], glow[2])
       gl!.uniform4f(U.uR, cx * dpr, cy * dpr, hw * dpr, hh * dpr)
       gl!.uniform3f(U.uP, x.rad * dpr, x.bev * dpr, x.a)
