@@ -403,7 +403,7 @@ export function initGlass(cv: HTMLCanvasElement) {
       gl!.uniform4f(U.uW, L.ax * dpr, L.ay * dpr, age * 380 * dpr, wave)
       gl!.uniform4f(U.uGlass, G.refr * (1 + .5 * press), Math.min(1, G.frost * (L.lv === 3 || el === dlg ? 2 : 1)), G.disp, G.gloss)
       gl!.uniform1f(U.uTint, G.tint)
-      gl!.uniform4f(U.uMat, off ? 0 : full ? .9 : red ? .42 : el.hasAttribute('data-accent') ? .05 : 0, press, x.thin && !full ? .8 : 1, x.thin ? 1 : L.lv === 3 ? .6 : el === dlg ? .4 : .8)
+      gl!.uniform4f(U.uMat, off ? 0 : full ? .15 : red ? .15 : el.hasAttribute('data-accent') ? .05 : 0, press, x.thin && !full ? .8 : 1, x.thin ? 1 : L.lv === 3 ? .6 : el === dlg ? .4 : .8)
       if (red) gl!.uniform3f(U.uTC, RED[0], RED[1], RED[2]); else gl!.uniform3f(U.uTC, glow[0], glow[1], glow[2])
       gl!.uniform4f(U.uR, cx * dpr, cy * dpr, hw * dpr, hh * dpr)
       gl!.uniform3f(U.uP, x.rad * dpr, x.bev * dpr, x.a)

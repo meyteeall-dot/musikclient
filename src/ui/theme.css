@@ -3,7 +3,7 @@
 :root{
   --bg:#050912; --bg-2:#0c1733; --ink:#f6f8ff; --muted:#cbd4ee;
   --line:rgba(255,255,255,.16); --accent:#ff8a3d; --accent-hot:#ffcfa6; --acc:255,138,61;
-  --on:#1c0c02;                      /* Schrift auf farbigem Glas */
+  --on:#1c0c02;                      /* Schrift auf voller Farbe (Etikett, Haken) */
   --well:rgba(4,8,24,.42);           /* Eingabefelder, leere Spuren */
   --f-display:"Sora","Manrope",-apple-system,system-ui,sans-serif;
   --f-body:"Manrope",-apple-system,system-ui,"Segoe UI",sans-serif;
@@ -41,10 +41,10 @@ svg{width:20px;height:20px;flex:none;stroke:currentColor;fill:none;stroke-width:
   background:radial-gradient(circle 120px at var(--mx,50%) var(--my,0%),rgba(255,255,255,.22),rgba(255,255,255,.05) 55%,transparent 75%);
   transition:opacity .5s ease}
 .glass.lit::after{opacity:1;transition-duration:.12s}
-.glass.hot,.ind{background:linear-gradient(160deg,var(--accent-hot),var(--accent))}
-.glass.danger{background:rgba(255,70,60,.3)}
-.glass.hot{color:var(--on)}
-.glass.danger{color:#ffe1dc}
+.glass.hot,.ind{background:rgba(var(--acc),.2)}   /* nur ein Hauch Farbe; erkennbar macht es die farbige Schrift */
+.glass.danger{background:rgba(255,70,60,.18)}
+.glass.hot{color:color-mix(in srgb,var(--accent-hot) 50%,var(--ink))}
+.glass.danger{color:#ffb9ae}
 .glass:disabled{background:rgba(255,255,255,.08);color:var(--ink);opacity:.55}
 
 /* WebGL aktiv: Hintergrund kommt aus dem Shader, das Glas bricht ihn dort selbst */
@@ -53,7 +53,6 @@ svg{width:20px;height:20px;flex:none;stroke:currentColor;fill:none;stroke-width:
 .gl .aura,.gl .dots{display:none}
 .gl{--glass-bg:transparent;--glass-edge:inset 0 0 0 0 transparent;--glass-drop:0 0 0 0 transparent}
 .gl .glass,.gl .ind{-webkit-backdrop-filter:none;backdrop-filter:none;background:none;text-shadow:var(--tshadow)}
-.gl .glass.hot:not(:disabled){text-shadow:none}
 .gl .glass:not([data-big]) > :not(.ind){translate:var(--dx,0px) var(--dy,0px)}   /* Inhalt schwimmt mit der Verformung */
 
 /* ---------- Atmosphäre (Fallback ohne WebGL) ---------- */
@@ -310,7 +309,7 @@ input[type=checkbox]:checked::before{scale:1}
 .tab svg{width:22px;height:22px;transition:transform .6s var(--spring)}
 .tab:active svg{transform:scale(.8);transition-duration:.1s}
 .tab .lbl{white-space:nowrap}
-.tab[aria-selected="true"],.tabs.drag .tab.near{color:var(--on);text-shadow:none}
+.tab[aria-selected="true"],.tabs.drag .tab.near{color:color-mix(in srgb,var(--accent-hot) 50%,var(--ink))}
 .tabs.drag .tab[aria-selected="true"]:not(.near){color:inherit}
 
 /* ---------- Dialog ---------- */
