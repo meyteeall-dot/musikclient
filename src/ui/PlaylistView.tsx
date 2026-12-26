@@ -63,7 +63,7 @@ export function PlaylistView({ p, profile, onBack, onError, onChanged }: { p: Pl
     </section>}
     {!p.tracksSnapshot && <p className="cap">Songs noch nicht eingelesen – das passiert beim nächsten Abgleich, sobald Spotify es zulässt.</p>}
     {p.tracksBlocked && <p className="cap">Spotify gibt die Songs dieser Playlist nicht heraus (fremde Playlist im Entwicklungsmodus).</p>}
-    {!!tracks?.length && <section className="panel glass tracks" data-fixed>
+    {!!tracks?.length && <section className="panel glass tracks" data-fixed data-big>{/* data-big: Inhalt schwimmt nicht mit, sonst rechnet der Browser pro Bild jeden Song neu */}
       <ol>
         {tracks.map((t, i) => <li key={i}><button onClick={() =>   // antippen: Playlist ab diesem Song abspielen
           play({ context_uri: `spotify:playlist:${p.id}`, offset: { uri: t.uri } }).catch(e => onError(e.message))}>

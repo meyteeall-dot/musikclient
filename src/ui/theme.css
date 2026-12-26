@@ -318,3 +318,6 @@ body{font-weight:600}
 .k,.gs-head,.signals th{font-weight:800}
 .row small,.cap{font-weight:600}
 .field{font-weight:700}
+
+/* Lange Songlisten: Zeilen außerhalb des Bildschirms weder berechnen noch malen */
+.tracks li{content-visibility:auto;contain-intrinsic-size:auto 63px}
